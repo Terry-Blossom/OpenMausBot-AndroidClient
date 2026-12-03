@@ -39,8 +39,10 @@ android {
                 "proguard-rules.pro"
             )
             val hasReleaseKey = !System.getenv("SIGNING_KEYSTORE_PATH").isNullOrBlank()
-            if (hasReleaseKey) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
             }
         }
         debug {
