@@ -5,14 +5,15 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -141,6 +142,23 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
         }
         HorizontalDivider()
 
+        val filteredCards = remember(catalog, query) {
+            ConnectedAppsPolicy.filterCards(catalog?.cards.orEmpty(), query)
+        }
+        val showSetupNotice = remember(catalog, inventory.credentialStoreUnreadable) {
+            ConnectedAppsPolicy.showSetupNotice(catalog, inventory.credentialStoreUnreadable)
+        }
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search apps") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+        )
+
         // The same gesture the roster uses for the same question (RosterScreen.kt:167),
         // and iOS's `.refreshable` (ConnectedAppsView.swift:89).
         PullToRefreshBox(
@@ -148,42 +166,40 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
             onRefresh = { scope.launch { refresh(showProgress = true) } },
             modifier = Modifier.fillMaxSize(),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search apps") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
                 if (inventory.credentialStoreUnreadable) {
-                    CredentialStoreWarning(hasLastKnownInventory = inventory.statuses != null)
+                    item(key = "credential-warning") {
+                        CredentialStoreWarning(hasLastKnownInventory = inventory.statuses != null)
+                    }
                 }
 
-                if (ConnectedAppsPolicy.showSetupNotice(catalog, inventory.credentialStoreUnreadable)) {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("Connected apps need setup", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Configure Composio on your computer first. Provider credentials are never returned to this phone.",
-                                color = secondaryTint,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                if (showSetupNotice) {
+                    item(key = "setup-notice") {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("Connected apps need setup", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Configure Composio on your computer first. Provider credentials are never returned to this phone.",
+                                    color = secondaryTint,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
                         }
                     }
                 }
 
-                ConnectedAppsPolicy.filterCards(catalog?.cards.orEmpty(), query).forEach { card ->
+                items(
+                    items = filteredCards,
+                    key = { it.slug },
+                    contentType = { "connector-card" },
+                ) { card ->
                     ConnectorCardView(
                         card = card,
                         status = inventory.statuses?.get(card.slug),
@@ -198,12 +214,16 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
                 }
 
                 if (!loading && catalog?.cards.isNullOrEmpty()) {
-                    Text("No connected apps are available from this computer.", color = secondaryTint)
+                    item(key = "empty-apps") {
+                        Text("No connected apps are available from this computer.", color = secondaryTint)
+                    }
                 }
 
                 if (loading) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                    item(key = "loading-apps") {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                        }
                     }
                 }
             }

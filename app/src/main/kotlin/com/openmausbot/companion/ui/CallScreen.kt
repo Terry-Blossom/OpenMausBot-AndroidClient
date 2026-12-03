@@ -1,5 +1,7 @@
 package com.openmausbot.companion.ui
 
+import android.content.Context
+import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -46,7 +48,9 @@ import com.openmausbot.companion.audio.CallSpeaker
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.Message
+import com.openmausbot.companion.lifecycle.CallForegroundService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -85,6 +89,34 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
     val announcedRequests = remember { mutableSetOf<String>() }
     var started by remember { mutableStateOf(false) }
     var sayGeneration by remember { mutableStateOf(0) }
+    var speakerOn by remember { mutableStateOf(true) }
+    var elapsedSeconds by remember { mutableStateOf(0) }
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            elapsedSeconds += 1
+        }
+    }
+
+    DisposableEffect(current.id) {
+        val prevMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+        @Suppress("DEPRECATION")
+        val prevSpeaker = audioManager?.isSpeakerphoneOn ?: false
+        audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
+        @Suppress("DEPRECATION")
+        audioManager?.isSpeakerphoneOn = speakerOn
+        CallForegroundService.start(context, current.name)
+        onDispose {
+            CallForegroundService.stop(context)
+            audioManager?.mode = prevMode
+            @Suppress("DEPRECATION")
+            audioManager?.isSpeakerphoneOn = prevSpeaker
+        }
+    }
 
     fun listen() {
         phase = CallPhase.LISTENING
@@ -238,6 +270,11 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                     },
                 )
                 Text(text = current.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = String.format("%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = secondaryTint,
+                )
                 Text(text = CallRules.phaseText(phase, current.name), style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
                 if (transcript.isNotEmpty() && phase == CallPhase.LISTENING) {
                     Text(
@@ -259,9 +296,37 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.weight(1f))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
                     modifier = Modifier.padding(bottom = 36.dp),
                 ) {
+                    TouchTarget(
+                        onClick = {
+                            speakerOn = !speakerOn
+                            @Suppress("DEPRECATION")
+                            audioManager?.isSpeakerphoneOn = speakerOn
+                        },
+                        size = 68.dp,
+                        contentDescription = if (speakerOn) "Speaker on" else "Speaker off",
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .background(
+                                    if (speakerOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                    else secondaryTint.copy(alpha = 0.18f),
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (speakerOn) R.drawable.ic_volume_up else R.drawable.ic_volume_off,
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
                     TouchTarget(
                         onClick = ::interrupt,
                         enabled = leftEnabled,

@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -116,6 +117,8 @@ fun RosterScreen(navigator: CompanionNavigator) {
     // The same preference the transcript folds by, from the same store: a reader
     // who turned activity off must not still read tool names here.
     val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
+    val language by environment.chatPreferences.language.collectAsState()
+    val strings = remember(language) { AppStrings.forLanguage(language) }
 
     var bar by rememberSaveable(stateSaver = RosterBarSaver) { mutableStateOf(RosterBar()) }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
@@ -182,6 +185,19 @@ fun RosterScreen(navigator: CompanionNavigator) {
     val canCreateSection = remember(state) { SectionRules.selectable(state).isNotEmpty() }
     var searchFilter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
     var plusMenuOpen by remember { mutableStateOf(false) }
+
+    BackHandler(
+        enabled = bar.searchOpen || showingUpdates || showingNewGroup || showingNewSection || managingThreads != null || plusMenuOpen,
+    ) {
+        when {
+            plusMenuOpen -> plusMenuOpen = false
+            showingUpdates -> showingUpdates = false
+            showingNewGroup -> showingNewGroup = false
+            showingNewSection -> showingNewSection = false
+            managingThreads != null -> managingThreads = null
+            bar.searchOpen -> bar = RosterBar()
+        }
+    }
     // Which folders are open. The groups and bots you have not filed are open by
     // default, the sections you filed them into closed — the way the reference
     // greets you with folders folded.
@@ -292,7 +308,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                 )
                             }
                             Text(
-                                text = "受信トレイ",
+                                text = strings.inbox,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),

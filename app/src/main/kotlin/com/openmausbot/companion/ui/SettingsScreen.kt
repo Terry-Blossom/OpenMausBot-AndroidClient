@@ -1,7 +1,11 @@
 package com.openmausbot.companion.ui
 
 import android.content.ClipData
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,9 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -32,20 +40,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.storage.AppLanguage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -80,9 +93,18 @@ fun SettingsScreen(
     val status by session.status.collectAsState()
     val notifications by environment.notifications.access.collectAsState()
     val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
+    val language by environment.chatPreferences.language.collectAsState()
+    val strings = remember(language) { AppStrings.forLanguage(language) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     val haptics = rememberHaptics()
+
+    var searchQuery by remember { mutableStateOf("") }
+    fun matches(vararg keywords: String): Boolean {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) return true
+        return keywords.any { it.contains(q, ignoreCase = true) }
+    }
 
     var editingAddress by remember { mutableStateOf(false) }
     var addressText by remember { mutableStateOf("") }
@@ -104,21 +126,45 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HeaderBackButton(onBack)
-            Text("Settings", style = MaterialTheme.typography.titleMedium)
+            Text(strings.settings, style = MaterialTheme.typography.titleMedium)
         }
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text(strings.searchSettings) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+        )
         HorizontalDivider()
 
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SettingsSection("Computer") {
+            if (connection != null && matches(strings.atAGlance, strings.devices, strings.notifications, strings.language, "language", "日本語", "english")) {
+                SettingsSection(strings.atAGlance) {
+                    SettingsRow(strings.devices, strings.pairedCount(connections.size))
+                    SettingsRow(strings.notifications, NotificationPermissionController.statusText(notifications))
+                    LanguageSelectorRow(
+                        label = strings.language,
+                        selected = language,
+                        onSelect = { environment.chatPreferences.setLanguage(it) },
+                    )
+                }
+            }
+
+            if (matches(strings.thisComputer, strings.name, strings.connection, strings.address, "computer", "pair")) {
+            SettingsSection(strings.thisComputer) {
                 val bound = connection
                 if (bound != null) {
                     val address = SettingsPolicy.addressText(bound)
-                    SettingsRow("Name", bound.name)
+                    SettingsRow(strings.name, bound.name)
                     AddressRow(
                         address = address,
                         expanded = showingFullAddress,
@@ -137,26 +183,27 @@ fun SettingsScreen(
                     )
                     // The stored address can simply go stale. Editing it here
                     // keeps the pairing and its token (§7).
-                    SettingsButton("Edit address") {
+                    SettingsButton(strings.editAddress) {
                         addressText = address
                         addressError = null
                         editingAddress = true
                     }
                 } else if (onConnect != null) {
-                    SettingsButton("Connect a computer", onClick = onConnect)
+                    SettingsButton(strings.connectComputer, onClick = onConnect)
                 }
-                SettingsRow("Connection", SettingsPolicy.statusText(status))
+                SettingsRow(strings.connection, SettingsPolicy.statusText(status))
                 if (bound != null) {
-                    SettingsButton("Connect another computer") {
+                    SettingsButton(strings.connectAnotherComputer) {
                         haptics.play(TactileAction.CONNECT_ANOTHER_COMPUTER)
                         session.beginPairing()
                     }
                 }
             }
+            }
 
             val otherComputers = connections.filter { it.id != connection?.id }
-            if (otherComputers.isNotEmpty()) {
-                SettingsSection("Other computers") {
+            if (otherComputers.isNotEmpty() && matches(strings.otherComputers, "switch", "remove")) {
+                SettingsSection(strings.otherComputers) {
                     otherComputers.forEach { computer ->
                         SettingsButton("Use ${computer.name}") {
                             haptics.play(TactileAction.SWITCH_COMPUTER)
@@ -170,11 +217,11 @@ fun SettingsScreen(
                 }
             }
 
-            if (connection != null) {
-                SettingsSection("Troubleshooting") {
+            if (connection != null && matches(strings.troubleshooting, strings.tryReconnecting, "reconnect")) {
+                SettingsSection(strings.troubleshooting) {
                     Footnote(troubleshootingText(status))
                     SettingsButton(
-                        text = "Try reconnecting",
+                        text = strings.tryReconnecting,
                         enabled = !reconnecting,
                         trailing = {
                             if (reconnecting) {
@@ -196,66 +243,74 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsSection("Notifications") {
-                SettingsRow(
-                    "Status",
-                    NotificationPermissionController.statusText(notifications),
-                )
-                SettingsButton(
-                    text = NotificationPermissionController.buttonText(notifications),
-                    enabled = NotificationPermissionController.buttonEnabled(notifications),
-                    onClick = environment.notifications::act,
-                )
-                Footnote(SettingsPolicy.NOTIFICATIONS_FOOTER)
+            if (matches(strings.notifications, "notification")) {
+                SettingsSection(strings.notifications) {
+                    SettingsRow(
+                        strings.connection,
+                        NotificationPermissionController.statusText(notifications),
+                    )
+                    SettingsButton(
+                        text = NotificationPermissionController.buttonText(notifications),
+                        enabled = NotificationPermissionController.buttonEnabled(notifications),
+                        onClick = environment.notifications::act,
+                    )
+                    Footnote(SettingsPolicy.NOTIFICATIONS_FOOTER)
+                }
             }
 
-            SettingsSection("Background connection") {
-                val alwaysOnEnabled by environment.alwaysOnEnabled.collectAsState()
-                SettingsRow("Status", if (alwaysOnEnabled) "Always on" else "Only while open")
-                SettingsButton(
-                    text = if (alwaysOnEnabled) "Turn off" else "Turn on",
-                    onClick = environment.onToggleAlwaysOn,
-                )
-                Footnote(
-                    if (alwaysOnEnabled) {
-                        "OpenMausBot keeps a permanent notification while this is on, so scheduled " +
-                            "reminders and routine results reach you even with the app fully closed."
-                    } else {
-                        "Notifications only arrive while the app is open or was recently backgrounded. " +
-                            "Turn this on if you rely on scheduled routines to notify you later — it adds " +
-                            "a permanent low-priority notification and uses a little more battery."
-                    },
-                )
+            if (matches(strings.backgroundConnection, strings.alwaysOn, "background")) {
+                SettingsSection(strings.backgroundConnection) {
+                    val alwaysOnEnabled by environment.alwaysOnEnabled.collectAsState()
+                    SettingsRow(strings.connection, if (alwaysOnEnabled) strings.alwaysOn else strings.onlyWhileOpen)
+                    SettingsButton(
+                        text = if (alwaysOnEnabled) strings.turnOff else strings.turnOn,
+                        onClick = environment.onToggleAlwaysOn,
+                    )
+                    Footnote(
+                        if (alwaysOnEnabled) {
+                            "OpenMausBot keeps a permanent notification while this is on, so scheduled " +
+                                "reminders and routine results reach you even with the app fully closed."
+                        } else {
+                            "Notifications only arrive while the app is open or was recently backgrounded. " +
+                                "Turn this on if you rely on scheduled routines to notify you later — it adds " +
+                                "a permanent low-priority notification and uses a little more battery."
+                        },
+                    )
+                }
             }
 
-            SettingsSection("Chat") {
-                SettingsRow("Activity", activityDetail.label)
-                SettingsButton("Change activity detail") { choosingActivity = true }
-                SettingsButton("Quick replies") { editingQuickReplies = true }
-                Footnote(activityDetail.caption)
+            if (matches(strings.chatAndDisplay, strings.activityDetail, strings.quickReplies, "chat")) {
+                SettingsSection(strings.chatAndDisplay) {
+                    SettingsRow(strings.activityDetail, activityDetail.label)
+                    SettingsButton(strings.changeActivityDetail) { choosingActivity = true }
+                    SettingsButton(strings.quickReplies) { editingQuickReplies = true }
+                    Footnote(activityDetail.caption)
+                }
             }
 
             // Routine schedules live on the computer this phone is bound to.
             // With no binding there is nothing to schedule against, so the row
             // is absent rather than present and dead.
-            if (onOpenRoutines != null || onOpenConnectedApps != null || onOpenVoice != null) {
-                SettingsSection("Workspace") {
+            if ((onOpenRoutines != null || onOpenConnectedApps != null || onOpenVoice != null) &&
+                matches(strings.workspace, strings.threadsAndRoutines, strings.connectedApps, strings.voiceAndCall, "apps", "voice", "routines")
+            ) {
+                SettingsSection(strings.workspace) {
                     onOpenRoutines?.let { openRoutines ->
                         SettingsButton(
-                            text = "Threads & Routines",
+                            text = strings.threadsAndRoutines,
                             icon = R.drawable.ic_schedule,
                             onClick = openRoutines,
                         )
                     }
                     onOpenConnectedApps?.let { openConnectedApps ->
                         SettingsButton(
-                            text = "Connected Apps",
+                            text = strings.connectedApps,
                             onClick = openConnectedApps,
                         )
                     }
                     onOpenVoice?.let { openVoice ->
                         SettingsButton(
-                            text = "Voice",
+                            text = strings.voiceAndCall,
                             icon = R.drawable.ic_phone,
                             onClick = openVoice,
                         )
@@ -264,18 +319,34 @@ fun SettingsScreen(
                 }
             }
 
-            if (connection != null) {
+            if (connection != null && matches(strings.unpairPhone, strings.removeComputer, "unpair")) {
                 SettingsSection(null) {
                     SettingsButton(
-                        text = if (connections.size > 1) "Remove this computer" else "Unpair this phone",
+                        text = if (connections.size > 1) strings.removeComputer else strings.unpairPhone,
                         destructive = true,
                     ) { confirmingUnpair = true }
                     Footnote(SettingsPolicy.UNPAIR_FOOTER)
                 }
             }
 
-            SettingsSection("Not here") {
-                Footnote(SettingsPolicy.NOT_HERE)
+            if (matches(strings.aboutApp, strings.language, "version", "not here", "language", "日本語", "english")) {
+                val context = LocalContext.current
+                val versionName = remember(context) {
+                    runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull() ?: "1.5.0"
+                }
+                SettingsSection(strings.aboutApp) {
+                    if (connection == null) {
+                        LanguageSelectorRow(
+                            label = strings.language,
+                            selected = language,
+                            onSelect = { environment.chatPreferences.setLanguage(it) },
+                        )
+                    }
+                    SettingsRow("OpenMausBot Android", "$versionName (${context.packageName})")
+                    Footnote(SettingsPolicy.NOT_HERE)
+                }
             }
         }
     }
@@ -428,16 +499,70 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsSection(title: String?, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         title?.let {
             Text(
-                text = it.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = secondaryTint,
+                text = it,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-        HorizontalDivider()
-        content()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LanguageSelectorRow(
+    label: String,
+    selected: AppLanguage,
+    onSelect: (AppLanguage) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AppLanguage.entries.forEach { lang ->
+                val isSelected = lang == selected
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                        .clickable { onSelect(lang) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = lang.displayName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
     }
 }
 

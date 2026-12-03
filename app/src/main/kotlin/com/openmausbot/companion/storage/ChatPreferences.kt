@@ -6,9 +6,23 @@ import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.QuickReply
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+enum class AppLanguage(val code: String, val displayName: String) {
+    JA("ja", "日本語"),
+    EN("en", "English");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage = when (code?.lowercase()) {
+            "ja" -> JA
+            "en" -> EN
+            else -> if (Locale.getDefault().language == "ja") JA else EN
+        }
+    }
+}
 
 /**
  * Phone-local controls for how a conversation is presented.
@@ -32,6 +46,15 @@ class ChatPreferences(
 
     private val _quickReplies = MutableStateFlow(QuickReply.decode(prefs.getString(QUICK_REPLIES, "").orEmpty()))
     val quickReplies: StateFlow<List<QuickReply>> = _quickReplies.asStateFlow()
+
+    private val _language = MutableStateFlow(AppLanguage.fromCode(prefs.getString(LANGUAGE, null)))
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
+    fun setLanguage(lang: AppLanguage) {
+        if (_language.value == lang && prefs.contains(LANGUAGE)) return
+        prefs.edit().putString(LANGUAGE, lang.code).commit()
+        _language.value = lang
+    }
 
     fun setActivityDetail(detail: ActivityDetail) {
         if (_activityDetail.value == detail && prefs.contains(ACTIVITY_DETAIL)) return
@@ -82,6 +105,7 @@ class ChatPreferences(
         const val FILE = "$NAME.xml"
         private const val ACTIVITY_DETAIL = "companion.prefs.activityDetail"
         private const val QUICK_REPLIES = "companion.prefs.quickReplies"
+        private const val LANGUAGE = "companion.prefs.language"
 
         private fun threadKey(connectionId: String, botId: String): String =
             "thread.last-opened.${connectionId.length}:$connectionId$botId"

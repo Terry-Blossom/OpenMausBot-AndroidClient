@@ -230,6 +230,10 @@ fun CompanionRoot(
                                 onboarding.setWelcomeSeen(true)
                                 session.beginPairing()
                             }
+                            BackHandler {
+                                scope.launch { onboarding.setWelcomeSeen(true) }
+                                session.endPairing()
+                            }
                             PairingScreen(
                                 onCancel = {
                                     scope.launch { onboarding.setWelcomeSeen(true) }
@@ -239,6 +243,7 @@ fun CompanionRoot(
                         }
 
                         OnboardingRoute.UNPAIRED_HOME -> if (showingUnpairedSettings) {
+                            BackHandler { showingUnpairedSettings = false }
                             // The same Settings screen, minus what needs a pairing.
                             // Notifications can be recovered from here without first
                             // entering a connection flow this person just declined.
