@@ -151,7 +151,9 @@ class ConnectionTest {
         // here would measure the machine, not Connection — so skip instead.
         val ipv6Interface = Collections.list(NetworkInterface.getNetworkInterfaces())
             .firstOrNull { candidate ->
-                Collections.list(candidate.inetAddresses).any { it is Inet6Address }
+                !candidate.isLoopback &&
+                    candidate.isUp &&
+                    Collections.list(candidate.inetAddresses).any { it is Inet6Address && it.isLinkLocalAddress }
             }
         assumeTrue(ipv6Interface != null, "this JVM exposes no IPv6-capable interface")
         val networkInterface = assertNotNull(ipv6Interface)
