@@ -5,6 +5,7 @@ import com.openmausbot.client.core.FailoverResolver
 import com.openmausbot.client.core.MausStore
 import com.openmausbot.client.core.PairingParser
 import com.openmausbot.client.core.SavedConnection
+import com.openmausbot.client.core.SendMessageBody
 import com.openmausbot.client.core.ServerTransport
 import com.terryblossom.openmausbot.lifecycle.AlwaysOnConnectionService
 import com.terryblossom.openmausbot.notifications.LocalNotificationPoster
@@ -49,9 +50,62 @@ class OpenMausApp : Application() {
         val best = FailoverResolver { candidate ->
             transport.healthCheck(candidate.baseUrl, token)
         }.resolveBest(target)
-        store.setPairedConnection(target, best ?: target.orderedEndpoints().firstOrNull())
+        val endpoint = best ?: target.orderedEndpoints().firstOrNull()
+        store.setPairedConnection(target, endpoint)
+        if (best != null) {
+            syncFromServer(best.baseUrl, token)
+        }
         if (connectionStore.alwaysOnEnabledFlow.first()) {
             AlwaysOnConnectionService.start(this)
+        }
+    }
+
+    private suspend fun activeCredentials(): Pair<String, String>? {
+        val state = store.state.value
+        val conn = state.activeConnection ?: return null
+        if (conn.id == "demo-mac") return null
+        val endpoint = state.activeEndpoint ?: return null
+        val token = tokenStore.getToken(conn.id) ?: return null
+        return endpoint.baseUrl to token
+    }
+
+    suspend fun syncFromServer(baseUrl: String, token: String) {
+        val bots = transport.fetchBots(baseUrl, token).getOrNull()
+        val routines = transport.fetchRoutines(baseUrl, token).getOrNull()
+        val apps = transport.fetchConnectedApps(baseUrl, token).getOrNull()
+        store.applyServerSync(bots = bots, routines = routines, apps = apps)
+    }
+
+    fun sendMessage(threadId: String, text: String) {
+        val localId = store.enqueueAndSend(threadId, text)
+        appScope.launch {
+            val creds = activeCredentials()
+            if (creds == null) {
+                store.markSendSucceeded(localId)
+                return@launch
+            }
+            val (baseUrl, token) = creds
+            transport.sendMessage(baseUrl, token, SendMessageBody(threadId = threadId, text = text))
+                .onSuccess { serverMsg -> store.markSendSucceeded(localId, serverMsg) }
+                .onFailure { err -> store.markSendFailed(localId, err.message ?: "Send failed") }
+        }
+    }
+
+    fun resolveApproval(threadId: String, messageId: String, approvalId: String?, approved: Boolean) {
+        store.resolveApproval(threadId, messageId, approved)
+        if (approvalId == null) return
+        appScope.launch {
+            val (baseUrl, token) = activeCredentials() ?: return@launch
+            transport.resolveApproval(baseUrl, token, approvalId, approved, alwaysAllow = false)
+        }
+    }
+
+    fun answerQuestion(threadId: String, messageId: String, questionId: String?, option: String) {
+        store.answerQuestion(threadId, messageId, option)
+        if (questionId == null) return
+        appScope.launch {
+            val (baseUrl, token) = activeCredentials() ?: return@launch
+            transport.answerQuestion(baseUrl, token, questionId, option)
         }
     }
 

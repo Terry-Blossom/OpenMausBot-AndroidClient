@@ -57,20 +57,81 @@ class MausStore {
         }
     }
 
-    fun enqueueAndSend(threadId: String, text: String) {
+    fun enqueueAndSend(threadId: String, text: String): String {
         val now = System.currentTimeMillis()
+        val localId = UUID.randomUUID().toString()
         val msg = ChatMessage(
-            id = UUID.randomUUID().toString(),
+            id = localId,
             threadId = threadId,
             senderName = "You",
             role = MessageRole.USER,
             text = text,
             timestampEpochMs = now
         )
+        val queued = QueuedSend(
+            localId = localId,
+            threadId = threadId,
+            text = text,
+            createdAtEpochMs = now,
+            isSending = true
+        )
         _state.update { current ->
             val existing = current.messagesByThread[threadId].orEmpty()
             current.copy(
-                messagesByThread = current.messagesByThread + (threadId to (existing + msg))
+                messagesByThread = current.messagesByThread + (threadId to (existing + msg)),
+                queuedSends = current.queuedSends + queued
+            )
+        }
+        return localId
+    }
+
+    fun markSendSucceeded(localId: String, serverMessage: ChatMessage? = null) {
+        _state.update { current ->
+            val nextQueue = current.queuedSends.filterNot { it.localId == localId }
+            val nextMessages = if (serverMessage != null) {
+                val list = current.messagesByThread[serverMessage.threadId].orEmpty().map {
+                    if (it.id == localId) serverMessage else it
+                }
+                current.messagesByThread + (serverMessage.threadId to list)
+            } else {
+                current.messagesByThread
+            }
+            current.copy(queuedSends = nextQueue, messagesByThread = nextMessages)
+        }
+    }
+
+    fun markSendFailed(localId: String, error: String) {
+        _state.update { current ->
+            current.copy(
+                queuedSends = current.queuedSends.map {
+                    if (it.localId == localId) it.copy(isSending = false, error = error) else it
+                }
+            )
+        }
+    }
+
+    fun upsertMessage(message: ChatMessage) {
+        _state.update { current ->
+            val existing = current.messagesByThread[message.threadId].orEmpty()
+            val updated = if (existing.any { it.id == message.id }) {
+                existing.map { if (it.id == message.id) message else it }
+            } else {
+                existing + message
+            }
+            current.copy(messagesByThread = current.messagesByThread + (message.threadId to updated))
+        }
+    }
+
+    fun applyServerSync(
+        bots: List<BotSummary>? = null,
+        routines: List<RoutineItem>? = null,
+        apps: List<ConnectedAppItem>? = null
+    ) {
+        _state.update { current ->
+            current.copy(
+                bots = bots ?: current.bots,
+                routines = routines ?: current.routines,
+                connectedApps = apps ?: current.connectedApps
             )
         }
     }

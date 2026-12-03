@@ -138,7 +138,7 @@ private fun MausRootNav(
                 onOpenBot = { bot ->
                     val threadId = uiState.threadsByBot[bot.id]?.firstOrNull()?.id ?: "t-${bot.id}-main"
                     if (!initialSharedText.isNullOrBlank()) {
-                        app.store.enqueueAndSend(threadId, initialSharedText)
+                        app.sendMessage(threadId, initialSharedText)
                     }
                     route = AppRoute.Chat(bot.id, threadId)
                 },
@@ -156,12 +156,14 @@ private fun MausRootNav(
                     threadId = currentRoute.threadId,
                     messages = messages,
                     onBack = { route = AppRoute.Roster },
-                    onSend = { text -> app.store.enqueueAndSend(currentRoute.threadId, text) },
+                    onSend = { text -> app.sendMessage(currentRoute.threadId, text) },
                     onApprove = { msgId, approved ->
-                        app.store.resolveApproval(currentRoute.threadId, msgId, approved)
+                        val approvalId = messages.firstOrNull { it.id == msgId }?.approvalRequest?.id
+                        app.resolveApproval(currentRoute.threadId, msgId, approvalId, approved)
                     },
                     onAnswerQuestion = { msgId, option ->
-                        app.store.answerQuestion(currentRoute.threadId, msgId, option)
+                        val questionId = messages.firstOrNull { it.id == msgId }?.questionCard?.id
+                        app.answerQuestion(currentRoute.threadId, msgId, questionId, option)
                     },
                     onStartCall = { route = AppRoute.Call(bot.id) },
                     onOpenComputer = { route = AppRoute.Computer(bot.id) }
