@@ -51,7 +51,7 @@ internal fun BotAvatar(
     contentDescription: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val crop = bot.avatarCrop ?: AvatarCrop.MASCOT
+    val crop = bot.avatarCrop ?: if (bot.avatarUrl != null) AvatarCrop.ROUNDED else AvatarCrop.MASCOT
     val path = bot.avatarUrl
     val store = LocalCompanion.current.avatars
 

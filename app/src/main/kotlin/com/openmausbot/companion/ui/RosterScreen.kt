@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -189,11 +190,16 @@ fun RosterScreen(navigator: CompanionNavigator) {
     }
     val now = remember(state) { System.currentTimeMillis() }
 
-    // The face at the top of home: the Chief of Staff, else the first pinned bot,
-    // else the first bot. It is not listed again below.
-    val hero: Bot? = remember(state) {
-        state.unsectionedChief ?: state.pinnedBots.firstOrNull() ?: state.unsectionedBots.firstOrNull()
+    // Pinned tiles at the top of the sidebar (PC layout): Chief of Staff + pinned bots.
+    val pinnedTiles: List<Bot> = remember(state) {
+        buildList {
+            state.unsectionedChief?.let { add(it) }
+            state.pinnedBots.forEach { bot ->
+                if (none { it.id == bot.id }) add(bot)
+            }
+        }
     }
+    val pinnedIds = remember(pinnedTiles) { pinnedTiles.map { it.id }.toSet() }
 
     val openChat: (Chat) -> Unit = { chat ->
         navigator.open(
@@ -256,96 +262,115 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 item(key = "status") { StatusBanner() }
 
                 if (!searchingNow) {
-                    hero?.let { bot ->
-                        item(key = "hero-${bot.id}") {
-                            Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 22.dp), contentAlignment = Alignment.Center) {
-                                HomeHero(
-                                    bot = bot,
-                                    face = faces[bot.id] ?: MausState.IDLE,
-                                    chief = bot.chiefOfStaff == true,
-                                    onClick = { openChat(Chat.BotChat(bot)) },
+                    item(key = "inbox-row") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pressable(
+                                    onClick = {
+                                        haptics.play(TactileAction.OPEN_UPDATES)
+                                        showingUpdates = true
+                                    },
+                                    onClickLabel = "受信トレイ",
+                                )
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Notifications,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
-                        }
-                    }
-
-                    if (attention.isNotEmpty()) {
-                        item(key = "folder-attention") {
-                            HomeFolder(
-                                title = "Needs you",
-                                count = attention.size,
-                                expanded = FOLDER_ATTENTION in openFolders,
-                                onToggle = { toggle(FOLDER_ATTENTION) },
-                            ) {
-                                attention.forEach { entry ->
-                                    AttentionRow(entry = entry, onOpen = {
-                                        state.bots.firstOrNull { it.id == entry.botId }
-                                            ?.let { bot -> Chat.BotChat(bot.forTask(entry.task.threadId) ?: bot) }
-                                            ?.let(navigator::open)
-                                    })
-                                }
-                                if (updates.isNotEmpty()) {
+                            Text(
+                                text = "受信トレイ",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (attention.isNotEmpty() || updates.isNotEmpty()) {
+                                val count = if (attention.isNotEmpty()) attention.size else updates.size
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
                                     Text(
-                                        text = "All updates",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier
-                                            .pressable(onClick = {
-                                                haptics.play(TactileAction.OPEN_UPDATES)
-                                                showingUpdates = true
-                                            })
-                                            .padding(horizontal = 19.dp, vertical = 10.dp),
+                                        text = count.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Pinned bots stay loose under the hero, like favourites.
-                    val pinned = state.pinnedBots.filter { it.id != hero?.id }.mapNotNull { summariesById[it.id] }
-                    items(pinned, key = { "pinned-${it.id}" }) { row(it) }
-
-                    val groups = (state.unsectionedChannels + state.botChats).mapNotNull { summariesById[it.id] }
-                    if (groups.isNotEmpty()) {
-                        item(key = "folder-groups") {
-                            HomeFolder(
-                                title = "Groups",
-                                count = groups.size,
-                                expanded = FOLDER_GROUPS in openFolders,
-                                onToggle = { toggle(FOLDER_GROUPS) },
-                            ) { groups.forEach { row(it) } }
-                        }
-                    }
-
-                    val loose = state.unsectionedBots.filter { it.id != hero?.id }.mapNotNull { summariesById[it.id] }
-                    if (loose.isNotEmpty()) {
-                        item(key = "folder-bots") {
-                            HomeFolder(
-                                title = "Bots",
-                                count = loose.size,
-                                expanded = FOLDER_BOTS in openFolders,
-                                onToggle = { toggle(FOLDER_BOTS) },
-                            ) { loose.forEach { row(it) } }
-                        }
-                    }
-
-                    // The desktop's sidebar sections, as folders: chiefs, then the
-                    // section's groups, then its bots.
-                    state.sidebarSections.forEach { section ->
-                        val inFolder = section.chiefs.filter { it.id != hero?.id }.mapNotNull { summariesById[it.id] } +
-                            section.channels.mapNotNull { summariesById[it.id] } +
-                            section.bots.filter { it.id != hero?.id }.mapNotNull { summariesById[it.id] }
-                        if (inFolder.isNotEmpty()) {
-                            val key = "section:${section.id}"
-                            item(key = "folder-$key") {
-                                HomeFolder(
-                                    title = section.name,
-                                    count = inFolder.size,
-                                    expanded = key in openFolders,
-                                    onToggle = { toggle(key) },
-                                ) { inFolder.forEach { row(it) } }
+                    if (pinnedTiles.isNotEmpty()) {
+                        items(pinnedTiles.chunked(3), key = { rowBots -> "pinned-row-${rowBots.joinToString("-") { it.id }}" }) { rowBots ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowBots.forEach { bot ->
+                                    PinnedBotTile(
+                                        bot = bot,
+                                        face = faces[bot.id] ?: MausState.IDLE,
+                                        chief = bot.chiefOfStaff == true,
+                                        onClick = { openChat(Chat.BotChat(bot)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(3 - rowBots.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
+                    }
+
+                    // General rooms (e.g. Everyone) directly below pinned tiles.
+                    val generalChannels = (state.unsectionedChannels + state.botChats).mapNotNull { summariesById[it.id] }
+                    items(generalChannels, key = { "general-room-${it.id}" }) { row(it) }
+
+                    // Desktop sidebar sections (departments): header, then section rooms, then section bots.
+                    state.sidebarSections.forEach { section ->
+                        val inSection = section.channels.mapNotNull { summariesById[it.id] } +
+                            section.chiefs.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] } +
+                            section.bots.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] }
+                        if (inSection.isNotEmpty()) {
+                            item(key = "section-header-${section.id}") {
+                                SectionLabel(
+                                    text = section.name,
+                                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                                )
+                            }
+                            items(inSection, key = { "section-${section.id}-${it.id}" }) { row(it) }
+                        }
+                    }
+
+                    // Remaining unsectioned bots not already in pinned tiles.
+                    val loose = state.unsectionedBots.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] }
+                    if (loose.isNotEmpty()) {
+                        if (state.sidebarSections.isNotEmpty()) {
+                            item(key = "loose-bots-header") {
+                                SectionLabel(
+                                    text = "Bots",
+                                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                                )
+                            }
+                        }
+                        items(loose, key = { "loose-bot-${it.id}" }) { row(it) }
                     }
                 } else {
                     val showsMessages = searchFilter == SearchFilter.ALL || searchFilter == SearchFilter.MESSAGES
@@ -432,43 +457,54 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 ) {
                     AccountButton(name = connection?.name, onClick = { navigator.push(Destination.Settings) })
                     Spacer(Modifier.weight(1f))
-                    Box {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ChromeButton(
-                            icon = Icons.Filled.Add,
-                            contentDescription = "New",
-                            onClick = { plusMenuOpen = true },
+                            icon = Icons.Filled.Search,
+                            contentDescription = "Search",
+                            onClick = {
+                                haptics.play(TactileAction.OPEN_SEARCH)
+                                bar = bar.openSearch()
+                            },
                             size = CHROME_BUTTON,
                         )
-                        AnchoredMenu(
-                            expanded = plusMenuOpen,
-                            onDismiss = { plusMenuOpen = false },
-                            alignEnd = true,
-                            items = listOf(
-                                MenuItem("New bot", Icons.Filled.Create, enabled = !creatingBot) {
-                                    if (!creatingBot) {
-                                        creatingBot = true
-                                        scope.launch {
-                                            try {
-                                                session.createBot()?.let {
-                                                    haptics.play(TactileAction.CREATE_BOT_SUCCESS)
-                                                    navigator.open(Chat.BotChat(it))
+                        Box {
+                            ChromeButton(
+                                icon = Icons.Filled.Add,
+                                contentDescription = "New",
+                                onClick = { plusMenuOpen = true },
+                                size = CHROME_BUTTON,
+                            )
+                            AnchoredMenu(
+                                expanded = plusMenuOpen,
+                                onDismiss = { plusMenuOpen = false },
+                                alignEnd = true,
+                                items = listOf(
+                                    MenuItem("New bot", Icons.Filled.Create, enabled = !creatingBot) {
+                                        if (!creatingBot) {
+                                            creatingBot = true
+                                            scope.launch {
+                                                try {
+                                                    session.createBot()?.let {
+                                                        haptics.play(TactileAction.CREATE_BOT_SUCCESS)
+                                                        navigator.open(Chat.BotChat(it))
+                                                    }
+                                                } finally {
+                                                    creatingBot = false
                                                 }
-                                            } finally {
-                                                creatingBot = false
                                             }
                                         }
-                                    }
-                                },
-                                MenuItem("New group", Icons.Filled.Person) {
-                                    haptics.play(TactileAction.START_NEW_GROUP)
-                                    showingNewGroup = true
-                                },
-                                MenuItem("New section", Icons.AutoMirrored.Filled.List, enabled = canCreateSection) {
-                                    haptics.play(TactileAction.START_NEW_SECTION)
-                                    showingNewSection = true
-                                },
-                            ),
-                        )
+                                    },
+                                    MenuItem("New group", Icons.Filled.Person) {
+                                        haptics.play(TactileAction.START_NEW_GROUP)
+                                        showingNewGroup = true
+                                    },
+                                    MenuItem("New section", Icons.AutoMirrored.Filled.List, enabled = canCreateSection) {
+                                        haptics.play(TactileAction.START_NEW_SECTION)
+                                        showingNewSection = true
+                                    },
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -543,6 +579,59 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         color = secondaryTint,
         modifier = modifier.padding(horizontal = 20.dp),
     )
+}
+
+@Composable
+private fun PinnedBotTile(
+    bot: Bot,
+    face: MausState,
+    chief: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .pressable(onClick = onClick, onClickLabel = "Chat with ${bot.name}")
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(modifier = Modifier.size(62.dp)) {
+            BotAvatar(
+                bot = bot,
+                size = 56.dp,
+                state = face,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            if (chief) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(20.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                        .padding(2.dp)
+                        .background(AppColors.status.warning, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = "Chief of Staff",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            text = bot.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 private const val FOLDER_ATTENTION = "attention"
