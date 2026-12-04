@@ -23,11 +23,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -138,7 +142,6 @@ internal fun AgentProfileSheet(
     var config by remember { mutableStateOf<ConfigStatus?>(null) }
     var busy by remember { mutableStateOf(false) }
     var switchingEngine by remember { mutableStateOf(false) }
-    var editing by rememberSaveable { mutableStateOf(false) }
 
     // The Model section. The draft survives rotation; the catalog is reloaded.
     var instances by remember { mutableStateOf<List<Instance>>(emptyList()) }
@@ -216,18 +219,34 @@ internal fun AgentProfileSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        if (!editing) {
-            val isJa = environment.chatPreferences.language.collectAsState().value == com.openmausbot.companion.storage.AppLanguage.JA
-            val strings = LocalAppStrings.current
-            var profileTab by rememberSaveable { mutableStateOf(0) }
-            var showAllThreads by rememberSaveable { mutableStateOf(false) }
-            var pickingModel by remember { mutableStateOf(false) }
-            var pickingEffort by remember { mutableStateOf(false) }
-            var editingProfileDialog by remember { mutableStateOf(false) }
-            var overview by remember(current.id) { mutableStateOf<com.openmausbot.companion.core.BotOverview?>(null) }
-            LaunchedEffect(current.id) {
-                overview = session.loadOverview(current.id)
+        val isJa = environment.chatPreferences.language.collectAsState().value == com.openmausbot.companion.storage.AppLanguage.JA
+        val strings = LocalAppStrings.current
+        var profileTab by rememberSaveable { mutableStateOf(0) }
+        var subPage by remember { mutableStateOf<ProfileSubPage?>(null) }
+        var showAllThreads by rememberSaveable { mutableStateOf(false) }
+        var pickingModel by remember { mutableStateOf(false) }
+        var pickingEffort by remember { mutableStateOf(false) }
+        var editingProfileDialog by remember { mutableStateOf(false) }
+        var skillsCount by remember(current.id) { mutableStateOf<Int?>(null) }
+        var routinesCount by remember(current.id) { mutableStateOf<Int?>(null) }
+        LaunchedEffect(current.id) {
+            skillsCount = session.fetchBotSkills(current.id)?.skills?.size
+            routinesCount = session.loadRoutines()?.routines?.count { it.botId == current.id }
+        }
+
+        val activeSubPage = subPage
+        if (activeSubPage != null) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                ProfileSubPageView(
+                    page = activeSubPage,
+                    bot = current,
+                    session = session,
+                    strings = strings,
+                    isJa = isJa,
+                    onBack = { subPage = null },
+                )
             }
+        } else {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
@@ -242,20 +261,20 @@ internal fun AgentProfileSheet(
                 ) {
                     ChromeButton(
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Back",
+                        contentDescription = strings.backLabel,
                         onClick = onDismiss,
                         size = 40.dp,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ChromeButton(
                             icon = Icons.Filled.Share,
-                            contentDescription = "Share",
+                            contentDescription = strings.shareLabel,
                             onClick = onShare,
                             size = 40.dp,
                         )
                         ChromeButton(
                             icon = Icons.Filled.MoreVert,
-                            contentDescription = if (isJa) "編集" else "Edit",
+                            contentDescription = strings.editProfileLabel,
                             onClick = { editingProfileDialog = true },
                             size = 40.dp,
                         )
@@ -387,25 +406,25 @@ internal fun AgentProfileSheet(
                                 }
                             }
 
-                            val skillCount = overview?.does?.size ?: 0
-                            val routineCount = overview?.recent?.size ?: 0
+                            val skillCount = skillsCount ?: 0
+                            val routineCount = routinesCount ?: 0
                             ProfileNavRow(
-                                icon = Icons.Filled.Info,
+                                iconPainter = painterResource(R.drawable.ic_sparkles),
                                 title = strings.memoryLabel,
                                 trailing = null,
-                                onClick = { onOpenOverview(current.id) },
+                                onClick = { subPage = ProfileSubPage.MEMORY },
                             )
                             ProfileNavRow(
-                                icon = Icons.Filled.Info,
+                                icon = Icons.Filled.Build,
                                 title = strings.skillsLabel,
                                 trailing = if (skillCount > 0) (if (isJa) "${skillCount} 件" else "$skillCount") else strings.noneLabel,
-                                onClick = { onOpenOverview(current.id) },
+                                onClick = { subPage = ProfileSubPage.SKILLS },
                             )
                             ProfileNavRow(
-                                icon = Icons.Filled.Info,
+                                icon = Icons.Filled.Lock,
                                 title = strings.workFolderLabel,
-                                trailing = strings.privateLabel,
-                                onClick = { onOpenOverview(current.id) },
+                                trailing = current.cwd?.takeIf { it.isNotBlank() } ?: strings.privateLabel,
+                                onClick = { subPage = ProfileSubPage.FOLDER },
                             )
                             ProfileNavRow(
                                 iconPainter = painterResource(R.drawable.ic_schedule),
@@ -466,7 +485,7 @@ internal fun AgentProfileSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = task.title.takeIf { it.isNotBlank() } ?: "Untitled",
+                                        text = task.title.takeIf { it.isNotBlank() } ?: strings.untitledLabel,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (isMain) FontWeight.SemiBold else FontWeight.Normal,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -475,7 +494,7 @@ internal fun AgentProfileSheet(
                                     )
                                     if (isMain) {
                                         Text(
-                                            text = "★ Main",
+                                            text = strings.mainThreadBadge,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = secondaryTint,
                                         )
@@ -508,9 +527,24 @@ internal fun AgentProfileSheet(
                                 trailing = null,
                                 onClick = {
                                     scope.launch {
-                                        session.createTask(current, null)?.let { created ->
-                                            onSelectThread?.invoke(created) ?: onDismiss()
+                                        if (session.startFresh(current.id, current.threadId)) {
+                                            onDismiss()
                                         }
+                                    }
+                                },
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.Check,
+                                title = strings.makeMainThread,
+                                trailing = null,
+                                onClick = {
+                                    scope.launch {
+                                        session.patchBot(
+                                            current.id,
+                                            kotlinx.serialization.json.buildJsonObject {
+                                                put("mainThreadChoice", kotlinx.serialization.json.JsonPrimitive(current.threadId))
+                                            },
+                                        )
                                     }
                                 },
                             )
@@ -518,52 +552,30 @@ internal fun AgentProfileSheet(
                                 icon = Icons.Filled.Info,
                                 title = strings.usageLabel,
                                 trailing = null,
-                                onClick = { onOpenOverview(current.id) },
+                                onClick = { subPage = ProfileSubPage.USAGE },
                             )
                             ProfileNavRow(
-                                icon = Icons.Filled.Info,
+                                icon = Icons.AutoMirrored.Filled.List,
                                 title = strings.activityLabel,
                                 trailing = null,
-                                onClick = { onOpenOverview(current.id) },
+                                onClick = { subPage = ProfileSubPage.ACTIVITY },
                             )
                             ProfileNavRow(
-                                icon = Icons.Filled.Info,
+                                icon = Icons.Filled.Search,
                                 title = strings.inspectorLabel,
                                 trailing = null,
-                                onClick = { onOpenOverview(current.id) },
+                                onClick = { subPage = ProfileSubPage.INSPECTOR },
                             )
                         }
                     }
                     1 -> {
                         // ライブラリ tab
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp)),
-                        ) {
-                            ProfileNavRow(
-                                icon = Icons.Filled.Info,
-                                title = strings.memoryLabel,
-                                trailing = null,
-                                onClick = { onOpenOverview(current.id) },
-                            )
-                            HorizontalDivider(color = AppColors.hairline)
-                            ProfileNavRow(
-                                icon = Icons.Filled.Info,
-                                title = strings.skillsLabel,
-                                trailing = null,
-                                onClick = { onOpenOverview(current.id) },
-                            )
-                            HorizontalDivider(color = AppColors.hairline)
-                            ProfileNavRow(
-                                icon = Icons.Filled.Info,
-                                title = strings.workFolderLabel,
-                                trailing = strings.privateLabel,
-                                onClick = { onOpenOverview(current.id) },
-                            )
-                        }
+                        ProfileLibraryTab(
+                            bot = current,
+                            session = session,
+                            strings = strings,
+                            isJa = isJa,
+                        )
                     }
                     else -> {
                         // コンピューター tab
@@ -577,11 +589,30 @@ internal fun AgentProfileSheet(
                             ProfileNavRow(
                                 iconPainter = painterResource(R.drawable.ic_display),
                                 title = strings.computerTab,
-                                trailing = if (current.busy == true) "Working" else "Idle",
+                                trailing = if (current.busy == true) strings.workingLabel else strings.idleLabel,
                                 onClick = {
                                     onDismiss()
                                     onOpenComputer(current.id)
                                 },
+                            )
+                            HorizontalDivider(color = AppColors.hairline)
+                            ProfileNavRow(
+                                iconPainter = painterResource(R.drawable.ic_cloud),
+                                title = strings.whereWorksLabel,
+                                trailing = when (current.computer) {
+                                    "maus" -> if (isJa) "このコンピューター" else "This computer"
+                                    "cloud" -> if (isJa) "クラウド" else "Cloud"
+                                    "browser" -> if (isJa) "ブラウザ" else "Browser"
+                                    else -> if (isJa) "自動" else "Auto"
+                                },
+                                onClick = { subPage = ProfileSubPage.WHERE_WORKS },
+                            )
+                            HorizontalDivider(color = AppColors.hairline)
+                            ProfileNavRow(
+                                iconPainter = painterResource(R.drawable.ic_hub),
+                                title = strings.signedInSitesLabel,
+                                trailing = null,
+                                onClick = { subPage = ProfileSubPage.SIGNED_IN_SITES },
                             )
                             HorizontalDivider(color = AppColors.hairline)
                             ProfileNavRow(
@@ -765,402 +796,6 @@ internal fun AgentProfileSheet(
                             TextButton(onClick = { editingProfileDialog = false }) { Text(strings.cancel) }
                         },
                     )
-                }
-            }
-            return@ModalBottomSheet
-        }
-
-        Box {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                    TextButton(
-                        onClick = { editing = false },
-                        modifier = Modifier.align(Alignment.CenterStart),
-                    ) {
-                        Text("Back")
-                    }
-                    Text(
-                        text = "Bot settings",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-
-                FormSection(header = null) {
-                    ActionRow(
-                        text = "What this bot does",
-                        icon = Icons.Filled.Info,
-                        onClick = { onOpenOverview(bot.id) },
-                    )
-                }
-
-                FormSection(header = "Model", footer = ModelRules.FOOTER) {
-                    val instanceChoices = ModelRules.instanceChoices(instances, savedModel)
-                    if (!modelsLoaded) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH_TARGET),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(ModelRules.LOADING, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                        }
-                    } else if (instanceChoices.isEmpty()) {
-                        IconNote(text = ModelRules.NONE_AVAILABLE, icon = Icons.Filled.Warning)
-                    } else {
-                        val providerRows = buildList {
-                            if (ModelRules.providerMissing(instances, selectedInstanceId)) {
-                                add(
-                                    VoiceChoice(
-                                        id = selectedInstanceId,
-                                        label = ModelRules.CURRENT_PROVIDER_UNAVAILABLE,
-                                        detail = null,
-                                        enabled = false,
-                                    ),
-                                )
-                            }
-                            instanceChoices.forEach {
-                                add(
-                                    VoiceChoice(
-                                        id = it.instanceId,
-                                        label = ModelRules.instanceLabel(it),
-                                        detail = null,
-                                        enabled = it.snapshot.isAvailable,
-                                    ),
-                                )
-                            }
-                        }
-                        ChoicePicker(
-                            label = "Provider",
-                            choices = providerRows,
-                            selected = selectedInstanceId,
-                            onSelect = { id ->
-                                val instance = instances.firstOrNull { it.instanceId == id }
-                                if (instance != null) showModel(ModelRules.defaultsFor(instance, savedModel))
-                            },
-                        )
-                        ChoicePicker(
-                            label = "Model",
-                            choices = ModelRules.modelChoices(selectedInstance, selectedModelId).map {
-                                VoiceChoice(id = it.id, label = it.label, detail = null, enabled = true)
-                            },
-                            selected = selectedModelId,
-                            enabled = selectedInstance?.snapshot?.isAvailable == true,
-                            onSelect = { selectedModelId = it },
-                        )
-                        val effortLevels = ModelRules.effortLevels(selectedInstance)
-                        if (effortLevels.isNotEmpty()) {
-                            ChoicePicker(
-                                label = "Reasoning effort",
-                                choices = buildList {
-                                    add(VoiceChoice(id = "", label = ModelRules.DEFAULT_EFFORT_LABEL, detail = null, enabled = true))
-                                    effortLevels.forEach {
-                                        add(VoiceChoice(id = it, label = ModelRules.effortLabel(it), detail = null, enabled = true))
-                                    }
-                                },
-                                selected = selectedEffort,
-                                onSelect = { selectedEffort = it },
-                            )
-                        }
-                        ModelRules.note(currentTask?.busy, selectedInstance)?.let { note ->
-                            IconNote(text = note, icon = Icons.Filled.Info)
-                        }
-                        ActionRow(
-                            text = "Apply model",
-                            icon = Icons.Filled.Check,
-                            enabled = !busy && currentTask != null && ModelRules.canApply(
-                                loaded = modelsLoaded,
-                                botBusy = currentTask?.busy,
-                                instance = selectedInstance,
-                                draft = modelDraft,
-                                saved = savedModel,
-                            ),
-                            onClick = {
-                                scope.launch {
-                                    busy = true
-                                    try {
-                                        val target = liveBot().forTask(opened.threadId) ?: return@launch
-                                        val updated = session.updateModel(modelDraft, target)
-                                        if (updated != null) {
-                                            savedModel = updated.modelSelection
-                                            showModel(updated.modelSelection)
-                                        }
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-
-                FormSection(header = "Avatar", footer = ProfileRules.AVATAR_FOOTER) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BotAvatar(
-                            bot = current,
-                            size = 112.dp,
-                            state = MausState.HAPPY,
-                            contentDescription = "${current.name} avatar",
-                        )
-                    }
-
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth().height(MIN_TOUCH_TARGET),
-                    ) {
-                        AvatarCrop.entries.forEachIndexed { index, option ->
-                            SegmentedButton(
-                                selected = form.crop == option,
-                                onClick = { form = form.copy(crop = option) },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = AvatarCrop.entries.size,
-                                ),
-                            ) {
-                                Text(ProfileRules.cropLabel(option))
-                            }
-                        }
-                    }
-
-                    ActionRow(
-                        text = "Upload image",
-                        icon = Icons.Filled.AddCircle,
-                        enabled = !busy,
-                        onClick = { pickImage.launch(AvatarImagePicker.request()) },
-                    )
-
-                    if (current.avatarUrl != null) {
-                        ActionRow(
-                            text = "Use mascot",
-                            icon = Icons.Filled.Delete,
-                            enabled = !busy,
-                            destructive = true,
-                            onClick = {
-                                scope.launch {
-                                    busy = true
-                                    try {
-                                        val updated = session.updateProfile(
-                                            BotProfilePatch(
-                                                avatarUrl = BotProfilePatch.AvatarURL.Clear,
-                                                avatarCrop = AvatarCrop.MASCOT,
-                                            ),
-                                            liveBot(),
-                                        )
-                                        if (updated != null) {
-                                            val crop = updated.avatarCrop ?: AvatarCrop.MASCOT
-                                            form = form.copy(crop = crop)
-                                            baseline = baseline.copy(crop = crop)
-                                        }
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-
-                FormSection(
-                    header = "Generate an avatar",
-                    footer = ProfileRules.generateFooter(config),
-                ) {
-                    OutlinedTextField(
-                        value = prompt,
-                        onValueChange = { prompt = it },
-                        label = { Text("Art direction") },
-                        minLines = 2,
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    ActionRow(
-                        text = "Generate on computer",
-                        painter = R.drawable.ic_sparkles,
-                        enabled = ProfileRules.canGenerate(busy, config, prompt),
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    val intended = AvatarImageRules.intendedUploadCrop(form.crop)
-                                    val generated = session.generateAvatar(
-                                        ProfileRules.generatePrompt(prompt),
-                                        liveBot(),
-                                    ) ?: return@launch
-                                    // Generation picks a safe crop server-side;
-                                    // the selector is the user's explicit choice,
-                                    // so persist it against the returned
-                                    // attachment rather than leaving the two out
-                                    // of sync.
-                                    val updated = session.updateProfile(
-                                        BotProfilePatch(avatarCrop = intended),
-                                        generated,
-                                    )
-                                    val crop = if (updated != null) {
-                                        updated.avatarCrop ?: intended
-                                    } else {
-                                        // Generation itself succeeded: reflect its
-                                        // authoritative fallback rather than
-                                        // claiming the requested crop was saved.
-                                        generated.avatarCrop ?: AvatarCrop.MASCOT
-                                    }
-                                    form = form.copy(crop = crop)
-                                    baseline = baseline.copy(crop = crop)
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
-                    )
-                }
-
-                FormSection(header = "Identity") {
-                    OutlinedTextField(
-                        value = form.name,
-                        onValueChange = { form = form.copy(name = it) },
-                        label = { Text("Name") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Words,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = form.title,
-                        onValueChange = { form = form.copy(title = it) },
-                        label = { Text("Title") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = form.description,
-                        onValueChange = { form = form.copy(description = it) },
-                        label = { Text("What this agent does") },
-                        minLines = 3,
-                        maxLines = 8,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    SwitchRow(
-                        label = "Agent notifications",
-                        checked = form.notifications,
-                        onCheckedChange = { form = form.copy(notifications = it) },
-                    )
-                }
-
-                VoiceSection(
-                    config = config,
-                    switching = switchingEngine,
-                    onSwitchEngine = { next ->
-                        // The desktop's Voice engine group: one field of the
-                        // ordinary config write, then a fresh voice list,
-                        // because every engine names its own voices.
-                        if (switchingEngine || config?.voiceProvider == next) return@VoiceSection
-                        scope.launch {
-                            switchingEngine = true
-                            try {
-                                val updated = session.switchVoiceProvider(next)
-                                if (updated != null) {
-                                    val (resetForm, resetBaseline) = ProfileRules.afterVoiceProviderSwitch(
-                                        form = form,
-                                        baseline = baseline,
-                                        config = updated,
-                                    )
-                                    form = resetForm
-                                    baseline = resetBaseline
-                                    config = updated
-                                    // Never render or preview the previous
-                                    // provider's identifiers while reloading.
-                                    voices = emptyList()
-                                    voices = session.voiceOptions()
-                                }
-                            } finally {
-                                switchingEngine = false
-                            }
-                        }
-                    },
-                ) {
-                    ChoicePicker(
-                        label = "Voice",
-                        choices = ProfileRules.voiceChoices(config, voices, form.voice),
-                        selected = form.voice,
-                        onSelect = { form = form.copy(voice = it) },
-                    )
-                    SwitchRow(
-                        label = "Speak replies",
-                        checked = form.speakReplies,
-                        enabled = ProfileRules.selectedVoiceCanSpeak(config, form.voice),
-                        onCheckedChange = { form = form.copy(speakReplies = it) },
-                    )
-                    ActionRow(
-                        text = "Preview voice",
-                        painter = R.drawable.ic_volume_up,
-                        enabled = ProfileRules.canPreview(busy, config, form.voice),
-                        onClick = {
-                            scope.launch {
-                                if (!ProfileRules.selectedVoiceCanSpeak(config, form.voice)) {
-                                    session.actionError = ProfileRules.PREVIEW_REFUSED
-                                    return@launch
-                                }
-                                busy = true
-                                try {
-                                    val data = session.previewVoice(form.voice, liveBot())
-                                        ?: return@launch
-                                    // `rememberCoroutineScope` dispatches on
-                                    // main, and starting a preview reaches
-                                    // MediaPlayer.prepare(), which blocks
-                                    // until the source is decodable. The
-                                    // controller serialises every transition
-                                    // on its own lock and its callbacks are
-                                    // delivered on the main Looper, so it is
-                                    // safe to start from a worker; the result
-                                    // lands back on main to be reported.
-                                    val failure = withContext(Dispatchers.IO) {
-                                        player.play(data)
-                                    }
-                                    failure?.let { session.actionError = it }
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
-                    )
-                    ProfileRules.pickAVoiceHint(config, form.voice)?.let { hint ->
-                        IconNote(text = hint, icon = Icons.Filled.Info)
-                    }
-                }
-
-                FormSection(header = null) {
-                    ActionRow(
-                        text = "Save profile changes",
-                        enabled = ProfileRules.canSave(form, busy),
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                val updated = session.updateProfile(
-                                    ProfileRules.patch(form, baseline, config),
-                                    liveBot(),
-                                )
-                                if (updated != null) {
-                                    form = ProfileForm.of(updated)
-                                    baseline = ProfileForm.of(updated)
-                                }
-                                busy = false
-                            }
-                        },
-                    )
-                }
-            }
-
-            if (busy) {
-                Box(
-                    modifier = Modifier.matchParentSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(44.dp))
                 }
             }
         }

@@ -37,14 +37,16 @@ object CallRules {
     /** The turn ends this long after the transcript last changed — the desktop's endpointer. */
     const val ENDPOINT_GAP_MILLIS: Long = 850L
 
-    fun phaseText(phase: CallPhase, name: String): String = when (phase) {
-        CallPhase.LISTENING -> "Listening…"
-        CallPhase.SENDING -> "Sending…"
-        CallPhase.WORKING -> "$name is working…"
-        CallPhase.SPEAKING -> "Speaking"
+    fun phaseText(phase: CallPhase, name: String, isJa: Boolean = false): String = when (phase) {
+        CallPhase.LISTENING -> if (isJa) "聴いています…" else "Listening…"
+        CallPhase.SENDING -> if (isJa) "送信中…" else "Sending…"
+        CallPhase.WORKING -> if (isJa) "$name が作業中…" else "$name is working…"
+        CallPhase.SPEAKING -> if (isJa) "応答中…" else "Speaking"
     }
 
-    fun noVoiceNote(name: String): String = "Set up a voice in Settings → Voice to hear $name."
+    fun noVoiceNote(name: String, isJa: Boolean = false): String =
+        if (isJa) "$name の音声を有効にするにはパソコン側の設定を確認してください。"
+        else "Set up voice on your computer to hear $name."
 
     /**
      * Approvals and questions are announced, not answered by voice: saying

@@ -100,12 +100,18 @@ sealed interface TranscriptRow {
         override val head: Message get() = items.first()
         override val id: String get() = "turn.$turnId"
         override val endAt: Double get() = items.last().at
-        val label: String get() {
-            if (elapsed < 1_000) return "Worked"
+        val label: String get() = label(isJa = false)
+
+        fun label(isJa: Boolean): String {
+            if (elapsed < 1_000) return if (isJa) "作業完了" else "Worked"
             val seconds = (elapsed / 1_000).toLong()
-            val duration = if (seconds < 60) "${seconds}s"
+            val duration = if (isJa) {
+                if (seconds < 60) "${seconds}秒" else "${seconds / 60}分${(seconds % 60)}秒"
+            } else {
+                if (seconds < 60) "${seconds}s"
                 else "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
-            return "Worked for $duration"
+            }
+            return if (isJa) "${duration}作業" else "Worked for $duration"
         }
     }
 }
@@ -118,17 +124,24 @@ sealed interface TranscriptRow {
  * most of them — one per chat, on the screen they spend the most time on. Reading the preview off
  * the raw last message made "Hidden" mean "hidden in one place".
  */
-fun rosterPreview(messages: List<Message>, detail: ActivityDetail): String =
+fun rosterPreview(
+    messages: List<Message>,
+    detail: ActivityDetail,
+    isJa: Boolean = false,
+): String =
     when (val last = transcriptRows(messages, detail).lastOrNull()) {
         null -> ""
-        is TranscriptRow.Single -> previewText(last.message)
-        is TranscriptRow.ActivityRun ->
+        is TranscriptRow.Single -> previewText(last.message, isJa)
+        is TranscriptRow.ActivityRun -> if (isJa) {
+            if (last.running) "${last.items.size} ステップ実行中" else "${last.items.size} ステップ実行"
+        } else {
             "${if (last.running) "Running" else "Ran"} ${last.items.size} steps"
-        is TranscriptRow.AssistantTurn -> last.label
+        }
+        is TranscriptRow.AssistantTurn -> last.label(isJa)
     }
 
 /** What a single message reads as in a roster row. */
-internal fun previewText(message: Message): String = when (message.kind) {
+internal fun previewText(message: Message, isJa: Boolean = false): String = when (message.kind) {
     Message.Kind.TEXT -> message.webhookContent?.task ?: message.text.orEmpty()
     // a pending card's question is the preview; the roster row already says
     // "waiting on you" beside it
@@ -141,7 +154,7 @@ internal fun previewText(message: Message): String = when (message.kind) {
         }
     }
     Message.Kind.ACTIVITY -> message.tool?.name.orEmpty()
-    Message.Kind.SCREEN -> "Screenshot"
+    Message.Kind.SCREEN -> if (isJa) "スクリーンショット" else "Screenshot"
     Message.Kind.DIGEST -> ""
     Message.Kind.COMPACTION -> message.compaction?.chipText ?: message.text.orEmpty()
     Message.Kind.UNKNOWN -> message.text.orEmpty()

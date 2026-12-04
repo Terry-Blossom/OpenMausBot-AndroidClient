@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -77,9 +78,12 @@ fun AssistantTurnChip(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val strings = LocalAppStrings.current
+                val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                    com.openmausbot.companion.storage.AppLanguage.JA
                 Icon(Icons.Filled.Check, contentDescription = null, tint = secondaryTint, modifier = Modifier.size(14.dp))
-                Text(turn.label, style = MaterialTheme.typography.labelLarge)
-                Text(if (expanded) "Hide" else "Show", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+                Text(turn.label(isJa), style = MaterialTheme.typography.labelLarge)
+                Text(if (expanded) strings.hideLabel else strings.showLabel, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
             }
         }
         if (expanded) turn.items.forEach { message ->

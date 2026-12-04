@@ -40,6 +40,7 @@ data class CompanionState(
     val notifications: List<NotificationFrame> = emptyList(),
     val streaming: Map<String, String> = emptyMap(),
     val reasoning: Map<String, String> = emptyMap(),
+    val threadStatuses: Map<String, ThreadRuntimeStatus> = emptyMap(),
     val activeLeafIds: Map<String, String?> = emptyMap(),
     val screens: Map<String, ScreenFrame> = emptyMap(),
     /**
@@ -328,6 +329,7 @@ data class CompanionState(
     fun clearStream(threadId: String): CompanionState = copy(
         streaming = streaming - threadId,
         reasoning = reasoning - threadId,
+        threadStatuses = threadStatuses - threadId,
     )
 
     // MARK: - Held mid-turn sends
@@ -524,6 +526,7 @@ data class CompanionState(
             activeLeafIds = activeLeafIds - threads.toSet(),
             streaming = streaming - threads.toSet(),
             reasoning = reasoning - threads.toSet(),
+            threadStatuses = threadStatuses - threads.toSet(),
             pendingQueued = pendingQueued - threads.toSet(),
             screens = screens - botId,
         )
@@ -566,11 +569,27 @@ data class CompanionState(
             hasMore = hasMore - room.threadId,
             streaming = streaming - room.threadId,
             reasoning = reasoning - room.threadId,
+            threadStatuses = threadStatuses - room.threadId,
         )
     }
 
     private fun applyRuntime(event: RuntimeEvent): CompanionState {
         return when (event.type) {
+            "turn.started" -> copy(threadStatuses = threadStatuses - event.threadId)
+            "turn.progress" -> copy(
+                threadStatuses = threadStatuses + (
+                    event.threadId to ThreadRuntimeStatus(
+                        activity = event.activity,
+                        tool = event.tool,
+                        file = event.file,
+                        target = event.target,
+                        detail = event.detail,
+                        itemId = event.itemId,
+                        quiet = event.quiet == true,
+                        tail = event.tail,
+                    )
+                ),
+            )
             "content.delta" -> {
                 val delta = event.delta
                 if (delta.isNullOrEmpty()) {
@@ -579,15 +598,37 @@ data class CompanionState(
                     when (event.streamKind) {
                         "assistant_text" -> copy(
                             streaming = streaming + (event.threadId to (streaming[event.threadId].orEmpty() + delta)),
+                            threadStatuses = threadStatuses + (
+                                event.threadId to ThreadRuntimeStatus(
+                                    activity = "reply",
+                                    streamKind = event.streamKind,
+                                )
+                            ),
                         )
                         "reasoning_text" -> copy(
                             reasoning = reasoning + (event.threadId to (reasoning[event.threadId].orEmpty() + delta)),
+                            threadStatuses = threadStatuses + (
+                                event.threadId to ThreadRuntimeStatus(
+                                    activity = "thinking",
+                                    streamKind = event.streamKind,
+                                )
+                            ),
                         )
                         else -> this
                     }
                 }
             }
-            "turn.completed", "turn.failed", "turn.aborted" -> clearStream(event.threadId)
+            "item.started" -> {
+                val current = threadStatuses[event.threadId]
+                if (current != null && event.itemId != null && current.itemId == event.itemId) {
+                    this
+                } else {
+                    copy(threadStatuses = threadStatuses - event.threadId)
+                }
+            }
+            "item.completed", "request.opened" -> copy(threadStatuses = threadStatuses - event.threadId)
+            "turn.completed", "turn.failed", "turn.aborted", "cap.exhausted", "session.exited" ->
+                clearStream(event.threadId)
             else -> this
         }
     }

@@ -155,6 +155,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
     var movingSectionBot by remember { mutableStateOf<Bot?>(null) }
     var deletingBot by remember { mutableStateOf<Bot?>(null) }
     var inspectingBot by remember { mutableStateOf<Bot?>(null) }
+    var moreMenuBot by remember { mutableStateOf<Bot?>(null) }
 
     val query = bar.query
 
@@ -178,7 +179,8 @@ fun RosterScreen(navigator: CompanionNavigator) {
     // Folding the fleet walks every thread's transcript, so it is keyed on the
     // state and the activity level alone: typing filters the fold instead of
     // repeating it.
-    val summaries = remember(state, activityDetail) { state.chatSummaries(activityDetail) }
+    val isJa = language == com.openmausbot.companion.storage.AppLanguage.JA
+    val summaries = remember(state, activityDetail, isJa) { state.chatSummaries(activityDetail, isJa) }
     // Only a search has rows to filter; the unsearched roster is assembled
     // section by section below.
     val rows = remember(summaries, query, state.queuedThreadIds) {
@@ -313,7 +315,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = task.title.takeIf { it.isNotBlank() } ?: "Untitled",
+                                text = task.title.takeIf { it.isNotBlank() } ?: strings.untitledLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -322,7 +324,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             )
                             if (isMain) {
                                 Text(
-                                    text = "★ Main",
+                                    text = strings.mainThreadBadge,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -713,15 +715,24 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 renameText = bot.name
                 renamingBot = bot
             },
+            onPublish = {
+                contextMenuBot = null
+                scope.launch {
+                    val shared = session.shareTask(bot.id, bot.threadId)
+                    shared?.url?.let { url ->
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("share_url", url)))
+                    }
+                }
+            },
             onCopyId = {
                 contextMenuBot = null
                 scope.launch {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("conversation_id", bot.threadId)))
                 }
             },
-            onBotSettings = {
+            onMore = {
                 contextMenuBot = null
-                inspectingBot = bot
+                moreMenuBot = bot
             },
             onArchive = {
                 contextMenuBot = null
@@ -730,6 +741,78 @@ fun RosterScreen(navigator: CompanionNavigator) {
             onDelete = {
                 contextMenuBot = null
                 deletingBot = bot
+            },
+        )
+    }
+
+    moreMenuBot?.let { bot ->
+        AlertDialog(
+            onDismissRequest = { moreMenuBot = null },
+            title = { Text(strings.moreLabel) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            moreMenuBot = null
+                            inspectingBot = bot
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(strings.editProfileLabel, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = {
+                            moreMenuBot = null
+                            scope.launch {
+                                session.patchBot(
+                                    bot.id,
+                                    kotlinx.serialization.json.buildJsonObject {
+                                        put("paused", kotlinx.serialization.json.JsonPrimitive(bot.paused != true))
+                                    },
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (bot.paused == true) strings.resumeLabel else strings.pauseLabel,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            moreMenuBot = null
+                            scope.launch {
+                                session.patchBot(
+                                    bot.id,
+                                    kotlinx.serialization.json.buildJsonObject {
+                                        put("chiefOfStaff", kotlinx.serialization.json.JsonPrimitive(bot.chiefOfStaff != true))
+                                    },
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (bot.chiefOfStaff == true) strings.removeChiefLabel else strings.makeChiefLabel,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            moreMenuBot = null
+                            scope.launch { session.duplicateBot(bot) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(strings.duplicateLabel, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { moreMenuBot = null }) {
+                    Text(strings.cancel)
+                }
             },
         )
     }

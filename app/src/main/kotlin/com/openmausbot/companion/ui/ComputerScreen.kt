@@ -114,7 +114,7 @@ fun ComputerScreen(botId: String, onBack: () -> Unit) {
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = LocalAppStrings.current.backLabel,
                 tint = Color.White,
                 modifier = Modifier
                     .size(32.dp)

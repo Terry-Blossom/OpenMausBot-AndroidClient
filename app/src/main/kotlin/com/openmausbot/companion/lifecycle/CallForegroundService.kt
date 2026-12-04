@@ -66,10 +66,11 @@ class CallForegroundService : Service() {
             .setImportant(true)
             .build()
 
+        val isJa = java.util.Locale.getDefault().language == "ja"
         val baseBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_phone)
             .setContentTitle(botName)
-            .setContentText("MausBot Live Call")
+            .setContentText(if (isJa) "OpenMausBot 音声通話中" else "MausBot Live Call")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setUsesChronometer(true)
@@ -106,13 +107,14 @@ class CallForegroundService : Service() {
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val isJa = java.util.Locale.getDefault().language == "ja"
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Active Voice Calls",
+                if (isJa) "進行中の音声通話" else "Active Voice Calls",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Shown while an OpenMausBot voice call is active"
+                description = if (isJa) "OpenMausBot の音声通話中に表示されます" else "Shown while an OpenMausBot voice call is active"
             },
         )
     }

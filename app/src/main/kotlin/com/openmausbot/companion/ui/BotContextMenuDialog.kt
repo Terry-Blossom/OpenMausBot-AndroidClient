@@ -20,8 +20,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,8 +54,9 @@ internal fun BotContextMenuDialog(
     onNewThread: () -> Unit,
     onShowThreads: () -> Unit,
     onRename: () -> Unit,
+    onPublish: () -> Unit,
     onCopyId: () -> Unit,
-    onBotSettings: () -> Unit,
+    onMore: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -111,15 +113,21 @@ internal fun BotContextMenuDialog(
                     onClick = onRename,
                 )
                 ContextMenuRow(
+                    icon = Icons.Filled.Share,
+                    label = strings.publishLabel,
+                    trailingChevron = true,
+                    onClick = onPublish,
+                )
+                ContextMenuRow(
                     icon = Icons.Filled.Info,
                     label = strings.copyConversationId,
                     onClick = onCopyId,
                 )
                 ContextMenuRow(
-                    icon = Icons.Filled.Settings,
-                    label = strings.botSettings,
+                    icon = Icons.Filled.MoreVert,
+                    label = strings.moreLabel,
                     trailingChevron = true,
-                    onClick = onBotSettings,
+                    onClick = onMore,
                 )
 
                 HorizontalDivider(

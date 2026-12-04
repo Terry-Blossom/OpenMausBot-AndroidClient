@@ -117,6 +117,7 @@ fun CompanionState.chatSummary(
  */
 fun CompanionState.chatSummaries(
     activity: ActivityDetail = ActivityDetail.FULL,
+    isJa: Boolean = false,
 ): List<ChatSummary> {
     val chats = bots.filter { it.hidden != true }.map { Chat.BotChat(it) } +
         rooms.map { Chat.RoomChat(it) }
@@ -125,7 +126,7 @@ fun CompanionState.chatSummaries(
             val messages = visibleTranscript(chat.threadId)
             ChatSummary(
                 chat = chat,
-                preview = rosterPreview(messages, activity),
+                preview = rosterPreview(messages, activity, isJa),
                 lastActivity = messages.lastOrNull()?.at ?: 0.0,
                 pinned = pinned(chat),
             )

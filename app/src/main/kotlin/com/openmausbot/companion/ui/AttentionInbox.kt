@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -32,11 +33,11 @@ internal data class AttentionEntry(
     val id: String get() = "$botId-${task.threadId}"
 
     /** The one status word the row carries, in the order the person cares. */
-    fun statusLine(): String = when {
-        task.activity == "waiting-on-you" -> "Waiting on you"
-        task.busy == true || task.activity == "working" -> "Working"
-        queued -> "Queued"
-        else -> "Unread"
+    fun statusLine(isJa: Boolean = false): String = when {
+        task.activity == "waiting-on-you" -> if (isJa) "返信待ち" else "Waiting on you"
+        task.busy == true || task.activity == "working" -> if (isJa) "作業中" else "Working"
+        queued -> if (isJa) "送信待ち" else "Queued"
+        else -> if (isJa) "未読" else "Unread"
     }
 }
 
@@ -114,8 +115,10 @@ internal fun AttentionRow(entry: AttentionEntry, onOpen: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                com.openmausbot.companion.storage.AppLanguage.JA
             Text(
-                text = "${entry.botName} · ${entry.statusLine()}",
+                text = "${entry.botName} · ${entry.statusLine(isJa)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = secondaryTint,
                 maxLines = 1,

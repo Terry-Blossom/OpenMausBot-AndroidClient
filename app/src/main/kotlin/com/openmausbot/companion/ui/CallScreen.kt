@@ -173,6 +173,10 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         }
     }
 
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    val strings = LocalAppStrings.current
+
     /**
      * Speak with the microphone closed, then return whether this call is
      * still the one that asked (an interrupt or hang-up bumps the generation).
@@ -198,7 +202,7 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            note = error.message ?: "Couldn't speak that."
+            note = error.message ?: if (isJa) "音声を再生できませんでした。" else "Couldn't speak that."
             sayGeneration == mine
         }
     }
@@ -263,10 +267,10 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                 return@LaunchedEffect
             }
             res?.call?.callId?.let { id -> scope.launch { session.endLiveCall(id) } }
-            if (wantsGeminiLive) {
-                // Never silently drop to fake STT+TTS when Gemini Live is configured on the host.
+            if (wantsGeminiLive || attempt.isFailure) {
+                // Never silently drop to fake STT+TTS when Gemini Live is configured or session start failed.
                 val err = attempt.exceptionOrNull()?.message
-                note = err ?: "Gemini Live 通話の開始に失敗しました。"
+                note = err ?: if (isJa) "Gemini Live 通話の開始に失敗しました。" else "Failed to start Gemini Live call."
                 return@LaunchedEffect
             }
         }
@@ -373,11 +377,11 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         val (leftIcon, leftLabel, leftEnabled) = if (liveActive) {
             Triple(
                 R.drawable.ic_mic,
-                if (liveMuted) "Unmute" else "Mute",
+                if (liveMuted) strings.unmuteLabel else strings.muteLabel,
                 true,
             )
         } else {
-            Triple(R.drawable.ic_pan_tool, "Interrupt and speak", phase == CallPhase.SPEAKING)
+            Triple(R.drawable.ic_pan_tool, strings.interruptAndSpeakLabel, phase == CallPhase.SPEAKING)
         }
         Box(
             modifier = Modifier
@@ -396,7 +400,7 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                     bot = current,
                     size = 160.dp,
                     state = if (phase == CallPhase.SPEAKING) MausState.HAPPY else MausState.forChat(Chat.BotChat(current), messages.lastOrNull()),
-                    contentDescription = "${current.name} avatar",
+                    contentDescription = current.name,
                     modifier = Modifier.graphicsLayer {
                         val scale = if (phase == CallPhase.SPEAKING) breathe else 1f
                         scaleX = scale
@@ -409,12 +413,11 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.labelLarge,
                     color = secondaryTint,
                 )
-                val strings = LocalAppStrings.current
                 val phaseLabel = when (phase) {
                     CallPhase.LISTENING -> strings.callListening
                     CallPhase.SPEAKING -> strings.callSpeaking
                     CallPhase.SENDING -> strings.callSending
-                    CallPhase.WORKING -> if (liveActive) strings.callInProgress else CallRules.phaseText(phase, current.name)
+                    CallPhase.WORKING -> if (liveActive) strings.callInProgress else CallRules.phaseText(phase, current.name, isJa)
                 }
                 Text(text = phaseLabel, style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
                 val displayTranscript = when {
@@ -452,7 +455,7 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                             applyAudioRoute(speakerOn)
                         },
                         size = 68.dp,
-                        contentDescription = if (speakerOn) "Speaker on" else "Earpiece",
+                        contentDescription = if (speakerOn) strings.speakerOnLabel else strings.earpieceLabel,
                     ) {
                         Box(
                             modifier = Modifier
@@ -493,7 +496,7 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                             )
                         }
                     }
-                    TouchTarget(onClick = ::hangUp, size = 68.dp, contentDescription = "End call") {
+                    TouchTarget(onClick = ::hangUp, size = 68.dp, contentDescription = strings.hangUp) {
                         Box(
                             modifier = Modifier
                                 .size(68.dp)

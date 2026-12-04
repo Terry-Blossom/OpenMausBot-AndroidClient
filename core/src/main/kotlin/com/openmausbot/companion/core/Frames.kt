@@ -40,6 +40,29 @@ data class RuntimeEvent(
     val threadId: String,
     val delta: String? = null,
     val streamKind: String? = null,
+    val activity: String? = null,
+    val tool: String? = null,
+    val file: String? = null,
+    val bytes: Long? = null,
+    val itemId: String? = null,
+    val target: String? = null,
+    val detail: String? = null,
+    val quiet: Boolean? = null,
+    val tail: String? = null,
+    val itemType: String? = null,
+)
+
+/** Latest live activity status for a running thread, matching the desktop store. */
+data class ThreadRuntimeStatus(
+    val activity: String? = null,
+    val tool: String? = null,
+    val file: String? = null,
+    val target: String? = null,
+    val detail: String? = null,
+    val itemId: String? = null,
+    val streamKind: String? = null,
+    val quiet: Boolean = false,
+    val tail: String? = null,
 )
 
 @Serializable(with = FrameSerializer::class)

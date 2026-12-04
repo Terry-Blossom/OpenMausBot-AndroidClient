@@ -340,6 +340,19 @@ data class BotTask(
      * still checks the clock, because a live stream never refreshes one.
      */
     val snoozedUntil: Double? = null,
+    val usage: TaskUsage? = null,
+)
+
+@Serializable
+data class TaskUsage(
+    val inputTokens: Long? = null,
+    val outputTokens: Long? = null,
+    val cacheReadTokens: Long? = null,
+    val cacheWriteTokens: Long? = null,
+    val totalTokens: Long? = null,
+    val costUsd: Double? = null,
+    val cost: Double? = null,
+    val turns: Int? = null,
 )
 
 /** The time the thread list sorts and stamps by. */
@@ -426,6 +439,9 @@ data class Bot(
     val activeLeafId: String? = null,
     val hasMore: Boolean? = null,
     val projects: List<BotProject>? = null,
+    val cwd: String? = null,
+    val paused: Boolean? = null,
+    val soul: String? = null,
 )
 
 /** Project only task-local controls; the original fleet record stays profile-global. */
@@ -1342,4 +1358,159 @@ data class MessageImageAttachment(
     val mime: String? = null,
     /** `kind == "audio"`: the server's duration estimate, used until the player loads metadata. */
     val durationMs: Double? = null,
+)
+
+@Serializable
+data class InboxRow(
+    val id: String,
+    val botId: String? = null,
+    val threadId: String? = null,
+    val title: String? = null,
+    val text: String? = null,
+    val kind: String? = null,
+    val tab: String? = null,
+    val at: Double = 0.0,
+    val seen: Boolean? = null,
+    val done: Boolean? = null,
+    val requestId: String? = null,
+    val fromName: String? = null,
+)
+
+@Serializable
+data class InboxView(
+    val botId: String? = null,
+    val threadId: String? = null,
+    val rows: List<InboxRow> = emptyList(),
+)
+
+@Serializable
+data class BotSkillItem(
+    val name: String,
+    val description: String = "",
+    val enabled: Boolean = true,
+    val editable: Boolean = false,
+    val origin: String? = null,
+    val source: String? = null,
+)
+
+@Serializable
+data class BotSkillsResponse(
+    val skills: List<BotSkillItem> = emptyList(),
+)
+
+@Serializable
+data class BotMemoryFileResponse(
+    val path: String? = null,
+    val content: String = "",
+    val exists: Boolean? = null,
+)
+
+@Serializable
+data class BotMemoryTopicItem(
+    val path: String,
+    val title: String? = null,
+    val description: String? = null,
+)
+
+@Serializable
+data class BotMemoryMineResponse(
+    val files: List<BotMemoryTopicItem> = emptyList(),
+)
+
+@Serializable
+data class BotMemoryTeamItem(
+    val id: String,
+    val kind: String? = null,
+    val name: String = "",
+    val detail: String = "",
+)
+
+@Serializable
+data class BotMemoryTeamResponse(
+    val items: List<BotMemoryTeamItem> = emptyList(),
+)
+
+@Serializable
+data class BotActivityRow(
+    val id: String? = null,
+    val threadId: String? = null,
+    val tool: String? = null,
+    val name: String? = null,
+    val title: String? = null,
+    val target: String? = null,
+    val detail: String? = null,
+    val outcome: String? = null,
+    val status: String? = null,
+    val at: String? = null,
+    val timestamp: Double? = null,
+    val ok: Boolean? = null,
+)
+
+@Serializable
+data class BotActivityResponse(
+    val rows: List<BotActivityRow> = emptyList(),
+)
+
+@Serializable
+data class ThreadEventRow(
+    val type: String? = null,
+    val at: String? = null,
+    val ts: Double? = null,
+    val tool: String? = null,
+    val activity: String? = null,
+    val detail: String? = null,
+    val target: String? = null,
+    val streamKind: String? = null,
+    val raw: JsonObject? = null,
+)
+
+@Serializable
+data class ThreadEventsResponse(
+    val events: List<ThreadEventRow> = emptyList(),
+)
+
+@Serializable
+data class BotLibraryItem(
+    val id: String? = null,
+    val kind: String? = null,
+    val title: String? = null,
+    val name: String? = null,
+    val url: String? = null,
+    val path: String? = null,
+    val threadId: String? = null,
+    val messageId: String? = null,
+    val at: Double? = null,
+)
+
+@Serializable
+data class BotLibraryResponse(
+    val pages: List<BotLibraryItem> = emptyList(),
+    val apps: List<BotLibraryItem> = emptyList(),
+    val files: List<BotLibraryItem> = emptyList(),
+)
+
+@Serializable
+data class BrowserSiteItem(
+    val domain: String? = null,
+    val host: String? = null,
+    val origin: String? = null,
+    val name: String? = null,
+    val signedIn: Boolean? = null,
+)
+
+@Serializable
+data class BrowserSitesResponse(
+    val sites: List<BrowserSiteItem> = emptyList(),
+    val profile: String? = null,
+)
+
+@Serializable
+data class StartFreshResponse(
+    val ok: Boolean = true,
+)
+
+@Serializable
+data class ShareTaskResponse(
+    val url: String? = null,
+    val id: String? = null,
 )

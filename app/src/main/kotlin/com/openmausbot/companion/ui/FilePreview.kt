@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -462,8 +463,11 @@ internal fun FilePreviewSheet(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     )
-                    TextButton(onClick = { actionError = onShare() }) { Text("Share") }
-                    TextButton(onClick = { actionError = onOpen() }) { Text("Open") }
+                    val strings = LocalAppStrings.current
+                    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                        com.openmausbot.companion.storage.AppLanguage.JA
+                    TextButton(onClick = { actionError = onShare() }) { Text(strings.shareLabel) }
+                    TextButton(onClick = { actionError = onOpen() }) { Text(if (isJa) "開く" else "Open") }
                 }
                 HorizontalDivider()
                 actionError?.let { message ->

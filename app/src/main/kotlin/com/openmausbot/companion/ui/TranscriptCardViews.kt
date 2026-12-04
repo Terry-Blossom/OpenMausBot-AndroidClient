@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -508,13 +509,20 @@ fun ThoughtChamber(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
+            val strings = LocalAppStrings.current
+            val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                com.openmausbot.companion.storage.AppLanguage.JA
             Text(
-                text = if (streaming) "Thinking…" else "Thought Process",
+                text = if (streaming) strings.thinkingEllipsis else strings.thoughtProcessLabel,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = if (steps.size == 1) "1 step" else "${steps.size} steps",
+                text = if (isJa) {
+                    "${steps.size} ステップ"
+                } else {
+                    if (steps.size == 1) "1 step" else "${steps.size} steps"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 color = secondaryTint,

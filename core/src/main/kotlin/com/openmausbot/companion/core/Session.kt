@@ -1920,6 +1920,120 @@ class Session(
         }
     }
 
+    suspend fun patchBot(botId: String, body: kotlinx.serialization.json.JsonObject): Bot? {
+        val activeClient = client ?: return null
+        return try {
+            val updated = activeClient.patchBot(botId, body)
+            currentCoroutineContext().ensureActive()
+            _state.update { it.apply(Frame.Bot(updated)) }
+            updated
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _actionError.value = error.message
+            null
+        }
+    }
+
+    suspend fun duplicateBot(source: Bot): Bot? {
+        val activeClient = client ?: return null
+        return try {
+            val created = activeClient.createBot()
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("name", kotlinx.serialization.json.JsonPrimitive("${source.name} (Copy)"))
+                put("title", kotlinx.serialization.json.JsonPrimitive(source.title))
+                put("description", kotlinx.serialization.json.JsonPrimitive(source.description))
+                put("color", kotlinx.serialization.json.JsonPrimitive(source.color))
+                source.mascotBody?.let { put("mascotBody", kotlinx.serialization.json.JsonPrimitive(it)) }
+                source.mascotMaterial?.let { put("mascotMaterial", kotlinx.serialization.json.JsonPrimitive(it)) }
+                source.mascotBodyColor?.let { put("mascotBodyColor", kotlinx.serialization.json.JsonPrimitive(it)) }
+                source.mascotFaceColor?.let { put("mascotFaceColor", kotlinx.serialization.json.JsonPrimitive(it)) }
+            }
+            val patched = activeClient.patchBot(created.id, body)
+            currentCoroutineContext().ensureActive()
+            _state.update { it.apply(Frame.Bot(patched)) }
+            patched
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _actionError.value = error.message
+            null
+        }
+    }
+
+    suspend fun fetchInbox(): InboxView? {
+        val activeClient = client ?: return null
+        return try {
+            activeClient.inbox()
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            null
+        }
+    }
+
+    suspend fun markInboxDone(id: String): InboxView? {
+        val activeClient = client ?: return null
+        return try {
+            activeClient.markInboxDone(id)
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _actionError.value = error.message
+            null
+        }
+    }
+
+    suspend fun fetchBotSkills(botId: String): BotSkillsResponse? = runCatchingApi { it.botSkills(botId) }
+    suspend fun deleteBotSkill(botId: String, name: String): Boolean =
+        runCatchingApi { it.deleteBotSkill(botId, name); true } ?: false
+
+    suspend fun fetchBotMemoryFile(botId: String, path: String = "MEMORY.md"): BotMemoryFileResponse? =
+        runCatchingApi { it.botMemoryFile(botId, path) }
+
+    suspend fun saveBotMemoryFile(botId: String, path: String, content: String): Boolean =
+        runCatchingApi { it.saveBotMemoryFile(botId, path, content); true } ?: false
+
+    suspend fun fetchBotThreadMemory(botId: String, threadId: String): BotMemoryFileResponse? =
+        runCatchingApi { it.botThreadMemory(botId, threadId) }
+
+    suspend fun saveBotThreadMemory(botId: String, threadId: String, content: String): Boolean =
+        runCatchingApi { it.saveBotThreadMemory(botId, threadId, content); true } ?: false
+
+    suspend fun fetchBotMemoryMine(botId: String): BotMemoryMineResponse? =
+        runCatchingApi { it.botMemoryMine(botId) }
+
+    suspend fun fetchTeamMemory(botId: String): BotMemoryTeamResponse? =
+        runCatchingApi { it.teamMemory(botId) }
+
+    suspend fun deleteTeamMemory(botId: String, itemId: String): Boolean =
+        runCatchingApi { it.deleteTeamMemory(botId, itemId); true } ?: false
+
+    suspend fun fetchBotActivity(botId: String, limit: Int = 300): BotActivityResponse? =
+        runCatchingApi { it.botActivity(botId, limit) }
+
+    suspend fun fetchThreadEvents(threadId: String, limit: Int = 400): ThreadEventsResponse? =
+        runCatchingApi { it.threadEvents(threadId, limit) }
+
+    suspend fun fetchBotLibrary(botId: String): BotLibraryResponse? =
+        runCatchingApi { it.botLibrary(botId) }
+
+    suspend fun fetchBrowserSites(botId: String): BrowserSitesResponse? =
+        runCatchingApi { it.browserSites(botId) }
+
+    suspend fun startFresh(botId: String, threadId: String? = null): Boolean =
+        runCatchingApi { it.startFresh(botId, threadId); true } ?: false
+
+    suspend fun shareTask(botId: String, threadId: String): ShareTaskResponse? =
+        runCatchingApi { it.shareTask(botId, threadId) }
+
+    private suspend inline fun <T> runCatchingApi(crossinline block: suspend (CompanionClient) -> T): T? {
+        val activeClient = client ?: return null
+        return try {
+            block(activeClient)
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _actionError.value = error.message
+            null
+        }
+    }
+
     /**
      * The model catalog lives on the paired computer because availability
      * depends on which engines are installed and signed in there.

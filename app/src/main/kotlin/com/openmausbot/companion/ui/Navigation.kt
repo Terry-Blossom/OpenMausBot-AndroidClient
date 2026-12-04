@@ -34,8 +34,6 @@ sealed interface Destination {
 
     /** Settings → Workspace → Connected Apps. */
     data object ConnectedApps : Destination
-    /** Settings → Voice: the computer's voice key, set from the phone. */
-    data object Voice : Destination
 
     /** A bot's computer, watch-only. Addressed by bot id for the same reason. */
     data class Computer(val botId: String) : Destination
@@ -155,7 +153,6 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 Destination.Settings -> SETTINGS
                 Destination.Routines -> ROUTINES
                 Destination.ConnectedApps -> CONNECTED_APPS
-                Destination.Voice -> VOICE
                 is Destination.Thread -> THREAD + it.threadId
                 is Destination.Computer -> COMPUTER + it.botId
                 is Destination.Overview -> OVERVIEW + it.botId
@@ -172,7 +169,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 it == SETTINGS -> Destination.Settings
                 it == ROUTINES -> Destination.Routines
                 it == CONNECTED_APPS -> Destination.ConnectedApps
-                it == VOICE -> Destination.Voice
+                it == VOICE -> Destination.Settings
                 it.startsWith(THREAD) -> Destination.Thread(it.removePrefix(THREAD))
                 it.startsWith(COMPUTER) -> Destination.Computer(it.removePrefix(COMPUTER))
                 it.startsWith(OVERVIEW) -> Destination.Overview(it.removePrefix(OVERVIEW))

@@ -45,13 +45,16 @@ fun QuickRepliesEditor(
     onDismiss: () -> Unit,
 ) {
     val replies by preferences.quickReplies.collectAsState()
+    val isJa = preferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    val strings = LocalAppStrings.current
     var editing by remember { mutableStateOf<QuickReply?>(null) }
     var adding by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Quick replies") },
+        title = { Text(strings.quickReplies) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -59,9 +62,11 @@ fun QuickRepliesEditor(
             ) {
                 Text(
                     if (replies.isEmpty()) {
-                        "The chip row is hidden while this list is empty."
+                        if (isJa) "リストが空のとき、入力欄上のショートカットは非表示になります。"
+                        else "The chip row is hidden while this list is empty."
                     } else {
-                        "Edit, reorder, or remove the prompts shown above an empty composer."
+                        if (isJa) "空の入力欄の上に表示する定型文の編集・並び替え・削除ができます。"
+                        else "Edit, reorder, or remove the prompts shown above an empty composer."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryTint,
@@ -79,20 +84,22 @@ fun QuickRepliesEditor(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            TextButton(onClick = { editing = reply }) { Text("Edit") }
+                            TextButton(onClick = { editing = reply }) {
+                                Text(if (isJa) "編集" else "Edit")
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             TextButton(
                                 enabled = index > 0,
                                 onClick = { preferences.setQuickReplies(replies.move(index, index - 1)) },
-                            ) { Text("Move up") }
+                            ) { Text(if (isJa) "上へ" else "Move up") }
                             TextButton(
                                 enabled = index < replies.lastIndex,
                                 onClick = { preferences.setQuickReplies(replies.move(index, index + 1)) },
-                            ) { Text("Move down") }
+                            ) { Text(if (isJa) "下へ" else "Move down") }
                             TextButton(
                                 onClick = { preferences.setQuickReplies(replies.filterNot { it.id == reply.id }) },
-                            ) { Text("Remove") }
+                            ) { Text(strings.delete) }
                         }
                         HorizontalDivider()
                     }
@@ -101,7 +108,7 @@ fun QuickRepliesEditor(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { adding = true }) { Text("Add") }
+                TextButton(onClick = { adding = true }) { Text(if (isJa) "追加" else "Add") }
                 // Discards the list the user built: `Button(role: .destructive)`
                 // in `ios/App/QuickRepliesEditor.swift:97`.
                 TextButton(
@@ -109,8 +116,8 @@ fun QuickRepliesEditor(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Reset") }
-                TextButton(onClick = onDismiss) { Text("Done") }
+                ) { Text(if (isJa) "初期化" else "Reset") }
+                TextButton(onClick = onDismiss) { Text(strings.doneTab) }
             }
         },
         dismissButton = {},
@@ -139,8 +146,13 @@ fun QuickRepliesEditor(
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Reset quick replies?") },
-            text = { Text("This restores the four chips the app came with and discards your own.") },
+            title = { Text(if (isJa) "クイック返信を初期化しますか？" else "Reset quick replies?") },
+            text = {
+                Text(
+                    if (isJa) "現在の言語の初期プリセット4件に戻し、カスタム項目を削除します。"
+                    else "This restores the four chips the app came with and discards your own.",
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -150,9 +162,9 @@ fun QuickRepliesEditor(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Reset") }
+                ) { Text(if (isJa) "初期化" else "Reset") }
             },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(strings.cancel) } },
         )
     }
 }
@@ -167,30 +179,41 @@ private fun QuickReplyForm(
     var prompt by remember(initial.id) { mutableStateOf(initial.prompt) }
     var icon by remember(initial.id) { mutableStateOf(initial.icon) }
     val haptics = rememberHaptics()
+    val strings = LocalAppStrings.current
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
     val cleanTitle = title.trim()
     val cleanPrompt = prompt.trim()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.title.isBlank()) "New quick reply" else "Edit quick reply") },
+        title = {
+            Text(
+                if (initial.title.isBlank()) {
+                    if (isJa) "新しいクイック返信" else "New quick reply"
+                } else {
+                    if (isJa) "クイック返信を編集" else "Edit quick reply"
+                },
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Label") },
+                    label = { Text(if (isJa) "ラベル" else "Label") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    label = { Text("Prompt") },
+                    label = { Text(if (isJa) "メッセージ" else "Prompt") },
                     minLines = 2,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Icon", style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                Text(if (isJa) "アイコン" else "Icon", style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -219,9 +242,9 @@ private fun QuickReplyForm(
             TextButton(
                 enabled = cleanTitle.isNotEmpty() && cleanPrompt.isNotEmpty(),
                 onClick = { onSave(initial.copy(title = cleanTitle, prompt = cleanPrompt, icon = icon)) },
-            ) { Text("Save") }
+            ) { Text(strings.save) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } },
     )
 }
 

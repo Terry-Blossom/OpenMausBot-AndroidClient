@@ -973,12 +973,15 @@ private fun LoadedChat(
                         item(key = LIVE_BUBBLE_KEY) {
                             if (tail == TranscriptTail.WORKING) {
                                 val activeBot = (chat as? Chat.BotChat)?.bot
+                                val activeTaskTitle = activeBot?.tasks?.firstOrNull { it.threadId == chat.threadId }?.title
                                 WorkingBubble(
                                     name = chat.name,
                                     color = chat.color,
                                     chat = chat,
                                     activity = activeBot?.activity,
                                     waitingOnTeammate = activeBot?.waitingOnTeammate == true,
+                                    runtimeStatus = state.threadStatuses[chat.threadId],
+                                    threadTitle = activeTaskTitle,
                                 )
                             } else {
                                 StreamingBubble(text = liveText, reasoning = liveReasoning)
@@ -1344,7 +1347,7 @@ private fun BackPill(unreadElsewhere: Int, onBack: () -> Unit) {
     Box {
         ChromeButton(
             icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-            contentDescription = "Back",
+            contentDescription = LocalAppStrings.current.backLabel,
             onClick = onBack,
             size = CHROME_BUTTON,
             glyph = 26.dp,
@@ -1469,7 +1472,7 @@ private fun BrowserTabStrip(
                         )
                     }
                     Text(
-                        text = tab.title.ifBlank { "Main" },
+                        text = tab.title.ifBlank { LocalAppStrings.current.mainLabel },
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                         ),
@@ -1602,7 +1605,7 @@ private fun TabOverviewOverlay(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = tab.title.ifBlank { "Main" },
+                                text = tab.title.ifBlank { LocalAppStrings.current.mainLabel },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,

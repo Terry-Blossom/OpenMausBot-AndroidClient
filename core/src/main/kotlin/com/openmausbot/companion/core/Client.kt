@@ -862,6 +862,79 @@ class CompanionClient(
         sendUnit(makeRequest("POST", "/api/groups/${segment(roomId)}/read", body = jsonBody("threadId" to threadId)))
     }
 
+    suspend fun inbox(): InboxView = send(makeRequest("GET", "/api/inbox"))
+
+    suspend fun markInboxDone(id: String): InboxView =
+        send(makeRequest("POST", "/api/inbox/${segment(id)}/done"))
+
+    suspend fun botSkills(botId: String): BotSkillsResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/skills"))
+
+    suspend fun deleteBotSkill(botId: String, name: String) {
+        sendUnit(makeRequest("DELETE", "/api/bots/${segment(botId)}/skills/${segment(name)}"))
+    }
+
+    suspend fun botMemoryFile(botId: String, path: String = "MEMORY.md"): BotMemoryFileResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/memory/file", listOf("path" to path)))
+
+    suspend fun saveBotMemoryFile(botId: String, path: String, content: String) {
+        sendUnit(
+            makeRequest(
+                "PUT",
+                "/api/bots/${segment(botId)}/memory/file",
+                body = jsonBody("path" to path, "content" to content),
+            ),
+        )
+    }
+
+    suspend fun botThreadMemory(botId: String, threadId: String): BotMemoryFileResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/memory/thread/${segment(threadId)}"))
+
+    suspend fun saveBotThreadMemory(botId: String, threadId: String, content: String) {
+        sendUnit(
+            makeRequest(
+                "PUT",
+                "/api/bots/${segment(botId)}/memory/thread/${segment(threadId)}",
+                body = jsonBody("content" to content),
+            ),
+        )
+    }
+
+    suspend fun botMemoryMine(botId: String): BotMemoryMineResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/memory/mine"))
+
+    suspend fun teamMemory(botId: String): BotMemoryTeamResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/memory/team"))
+
+    suspend fun deleteTeamMemory(botId: String, itemId: String) {
+        sendUnit(makeRequest("DELETE", "/api/bots/${segment(botId)}/memory/team/${segment(itemId)}"))
+    }
+
+    suspend fun botActivity(botId: String, limit: Int = 300): BotActivityResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/activity", listOf("limit" to limit.toString())))
+
+    suspend fun threadEvents(threadId: String, limit: Int = 400): ThreadEventsResponse =
+        send(makeRequest("GET", "/api/threads/${segment(threadId)}/events", listOf("limit" to limit.toString())))
+
+    suspend fun botLibrary(botId: String): BotLibraryResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/library"))
+
+    suspend fun browserSites(botId: String): BrowserSitesResponse =
+        send(makeRequest("GET", "/api/browser-sites", listOf("bot" to botId)))
+
+    suspend fun startFresh(botId: String, threadId: String? = null) {
+        sendUnit(
+            makeRequest(
+                "POST",
+                "/api/bots/${segment(botId)}/start-fresh",
+                body = jsonBody("threadId" to threadId),
+            ),
+        )
+    }
+
+    suspend fun shareTask(botId: String, threadId: String): ShareTaskResponse =
+        send(makeRequest("POST", "/api/bots/${segment(botId)}/tasks/${segment(threadId)}/share"))
+
     fun events(since: String?, screens: Boolean = false): Flow<StreamFrame> {
         val query = buildList {
             add("screens" to if (screens) "on" else "off")

@@ -2,18 +2,26 @@ package com.openmausbot.companion.ui
 
 import android.content.Context
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,7 +63,8 @@ internal fun ProviderBadge(
     size: Dp = 15.dp,
     modifier: Modifier = Modifier,
 ) {
-    val key = provider?.trim()?.lowercase().orEmpty()
+    val raw = provider?.trim().orEmpty()
+    val key = raw.lowercase()
     val monoTint = MaterialTheme.colorScheme.onSurfaceVariant
     val drawableAndTint: Pair<Int, Color>? = when {
         "antigravity" in key -> R.drawable.ic_provider_antigravity to monoTint
@@ -64,6 +73,7 @@ internal fun ProviderBadge(
         "xai" in key || "grok" in key -> R.drawable.ic_provider_grok to monoTint
         "opencode" in key -> R.drawable.ic_provider_opencode to monoTint
         "cursor" in key -> R.drawable.ic_provider_cursor to monoTint
+        "gemini" in key || "google" in key -> R.drawable.ic_provider_gemini to Color.Unspecified
         else -> null
     }
     if (drawableAndTint != null) {
@@ -73,29 +83,30 @@ internal fun ProviderBadge(
             tint = drawableAndTint.second,
             modifier = modifier.size(size),
         )
-    } else if ("gemini" in key || "google" in key) {
-        Canvas(modifier = modifier.size(size)) {
-            val w = this.size.width
-            val h = this.size.height
-            val cx = w / 2f
-            val cy = h / 2f
-            val p = Path().apply {
-                moveTo(cx, h * 0.04f)
-                quadraticTo(cx, cy, w * 0.96f, cy)
-                quadraticTo(cx, cy, cx, h * 0.96f)
-                quadraticTo(cx, cy, w * 0.04f, cy)
-                quadraticTo(cx, cy, cx, h * 0.04f)
-                close()
-            }
-            drawPath(p, color = Color(0xFF4285F4))
-        }
     } else {
-        Icon(
-            painter = painterResource(R.drawable.ic_provider_antigravity),
-            contentDescription = null,
-            tint = monoTint.copy(alpha = 0.7f),
-            modifier = modifier.size(size),
-        )
+        // Generic fallback matching desktop: initial letter badge, never mislabeled as Antigravity.
+        val initial = raw
+            .replace(Regex("Agent$", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .firstOrNull()
+            ?.uppercaseChar()
+            ?.toString()
+            ?: "•"
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(monoTint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initial,
+                fontSize = (size.value * 0.56f).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = monoTint,
+                lineHeight = (size.value * 0.6f).sp,
+            )
+        }
     }
 }
 

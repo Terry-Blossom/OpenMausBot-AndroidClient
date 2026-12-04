@@ -149,12 +149,12 @@ internal object UpdatesSummary {
         "When a bot stops for an answer, is mid-task, or finishes something, it shows up here."
 
     /** The pill's first line: who, and what they are doing about it. */
-    fun headline(updates: List<ChatUpdate>): String {
-        val first = updates.firstOrNull() ?: return "All quiet"
+    fun headline(updates: List<ChatUpdate>, isJa: Boolean = false): String {
+        val first = updates.firstOrNull() ?: return if (isJa) "新着なし" else "All quiet"
         return when (first.kind) {
-            UpdateKind.NEEDS_YOU -> "${first.chat.name} needs you"
-            UpdateKind.WORKING -> "${first.chat.name} is working"
-            UpdateKind.TO_REVIEW -> "${first.chat.name} has an update"
+            UpdateKind.NEEDS_YOU -> if (isJa) "${first.chat.name} が確認待ち" else "${first.chat.name} needs you"
+            UpdateKind.WORKING -> if (isJa) "${first.chat.name} が作業中" else "${first.chat.name} is working"
+            UpdateKind.TO_REVIEW -> if (isJa) "${first.chat.name} に更新があります" else "${first.chat.name} has an update"
         }
     }
 
@@ -162,21 +162,25 @@ internal object UpdatesSummary {
      * The pill's second line: the one update's own line while it is alone, and
      * how many others there are once it is not.
      */
-    fun subline(updates: List<ChatUpdate>): String {
-        val first = updates.firstOrNull() ?: return "Nothing needs you"
+    fun subline(updates: List<ChatUpdate>, isJa: Boolean = false): String {
+        val first = updates.firstOrNull() ?: return if (isJa) "確認が必要な項目はありません" else "Nothing needs you"
         val rest = updates.size - 1
         if (rest == 0) return first.line.ifEmpty { " " }
-        return if (rest == 1) "1 more update" else "$rest more updates"
+        return if (isJa) "他 ${rest} 件の更新" else if (rest == 1) "1 more update" else "$rest more updates"
     }
 
     /** The sheet's header, beside the title. */
-    fun count(updates: List<ChatUpdate>): String =
-        if (updates.isEmpty()) "All quiet" else "${updates.size} active"
+    fun count(updates: List<ChatUpdate>, isJa: Boolean = false): String =
+        if (updates.isEmpty()) {
+            if (isJa) "新着なし" else "All quiet"
+        } else {
+            if (isJa) "${updates.size} 件が稼働中" else "${updates.size} active"
+        }
 
-    fun section(kind: UpdateKind): String = when (kind) {
-        UpdateKind.NEEDS_YOU -> "Needs you"
-        UpdateKind.WORKING -> "Working"
-        UpdateKind.TO_REVIEW -> "To review"
+    fun section(kind: UpdateKind, isJa: Boolean = false): String = when (kind) {
+        UpdateKind.NEEDS_YOU -> if (isJa) "要確認" else "Needs you"
+        UpdateKind.WORKING -> if (isJa) "作業中" else "Working"
+        UpdateKind.TO_REVIEW -> if (isJa) "確認待ち" else "To review"
     }
 
     /**

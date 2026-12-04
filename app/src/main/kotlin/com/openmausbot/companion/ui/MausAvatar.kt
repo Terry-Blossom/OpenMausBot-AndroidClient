@@ -73,27 +73,27 @@ internal fun MausAvatar(
     val geometry = remember { MausFaceGeometry() }
     val clock = remember { MausFrameClock() }
     val resolvedBodyId = bodyId ?: MausSilhouette.defaultBody
-    val isSteelCursor = color == "chrome" && resolvedBodyId == MausBodies.DEFAULT_ID && bodyColor == null
+    val effectiveMaterial = material ?: if (color.equals("chrome", ignoreCase = true) && bodyColor == null) "metallic" else null
     val isObjectBody = resolvedBodyId.startsWith("obj-") || resolvedBodyId == "star" || resolvedBodyId == "shield"
-    val facePaintColor = remember(faceColor, isSteelCursor, isObjectBody) {
+    val facePaintColor = remember(faceColor, color, resolvedBodyId, bodyColor, isObjectBody) {
         when (faceColor?.trim()?.lowercase()) {
             "white" -> Color.White
             "black" -> Color(0xFF1A1A1A)
             else -> MausPalette.parseHexOrNull(faceColor)?.let(::Color)
                 ?: when {
-                    isSteelCursor -> Color(0xFF1E2833)
+                    color.equals("chrome", ignoreCase = true) && bodyColor == null -> Color(0xFF1E2833)
                     isObjectBody -> Color(0xFF1A1A1A)
                     else -> Color.White
                 }
         }
     }
-    val body = remember(color, resolvedBodyId, material, bodyColor, isObjectBody) {
+    val body = remember(color, resolvedBodyId, effectiveMaterial, bodyColor, isObjectBody) {
         val bounds = MausSilhouette.faceBoxBounds(resolvedBodyId)
         val base = MausPalette.parseHexOrNull(bodyColor) ?: MausPalette.argb(color)
         val w = (bounds.right - bounds.left).coerceAtLeast(1f)
         val h = (bounds.bottom - bounds.top).coerceAtLeast(1f)
         when {
-            material == "metallic" -> {
+            effectiveMaterial == "metallic" -> {
                 Brush.radialGradient(
                     colorStops = arrayOf(
                         0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.72)),
@@ -104,7 +104,7 @@ internal fun MausAvatar(
                     radius = max(w, h) * 0.90f,
                 )
             }
-            isObjectBody || material == "matte" -> {
+            effectiveMaterial == "matte" || isObjectBody -> {
                 // Clean PC matte/flat fill for obj-*, star, and shield (unless metallic).
                 Brush.radialGradient(
                     colorStops = arrayOf(
@@ -130,8 +130,8 @@ internal fun MausAvatar(
             }
         }
     }
-    val specular = remember(resolvedBodyId, material) {
-        if (material != "metallic") {
+    val specular = remember(resolvedBodyId, effectiveMaterial) {
+        if (effectiveMaterial != "metallic") {
             null
         } else {
             val bounds = MausSilhouette.faceBoxBounds(resolvedBodyId)
@@ -173,33 +173,22 @@ internal fun MausAvatar(
             .onGloballyPositioned { shown = !it.boundsInWindow().isEmpty }
             .semantics { },
     ) {
-        if (isSteelCursor) {
-            // `maus_cursor_steel.webp` already includes the rendered face/eyes;
-            // drawing Canvas eyes on top caused a double-face artifact.
-            Image(
-                painter = painterResource(R.drawable.maus_cursor_steel),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(size),
+        Canvas(modifier = Modifier.size(size)) {
+            val now = clock.nanos.longValue
+            val live = moving
+            engine.setState(state, now)
+            if (live) engine.advance(now) else engine.rest()
+            drawMaus(
+                engine = engine,
+                geometry = geometry,
+                body = body,
+                specular = specular,
+                drawBodyFill = true,
+                faceColor = facePaintColor,
+                bodyId = resolvedBodyId,
+                live = live,
+                nowNanos = now,
             )
-        } else {
-            Canvas(modifier = Modifier.size(size)) {
-                val now = clock.nanos.longValue
-                val live = moving
-                engine.setState(state, now)
-                if (live) engine.advance(now) else engine.rest()
-                drawMaus(
-                    engine = engine,
-                    geometry = geometry,
-                    body = body,
-                    specular = specular,
-                    drawBodyFill = true,
-                    faceColor = facePaintColor,
-                    bodyId = resolvedBodyId,
-                    live = live,
-                    nowNanos = now,
-                )
-            }
         }
     }
 }

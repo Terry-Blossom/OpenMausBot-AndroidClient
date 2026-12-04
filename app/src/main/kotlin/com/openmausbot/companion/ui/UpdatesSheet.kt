@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +47,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.InboxView
 import com.openmausbot.companion.core.chatSummaries
+import com.openmausbot.companion.core.forTask
 import kotlinx.coroutines.launch
 
 /**
@@ -62,19 +65,25 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun UpdatesBar(updates: List<ChatUpdate>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val first = updates.firstOrNull()
-    val stack = remember(updates) { updates.take(UpdatesSummary.MASCOTS).map { it.chat.color } }
+    val stack = remember(updates) { updates.take(UpdatesSummary.MASCOTS).map { it.chat } }
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
     Row(
         modifier = modifier
             .chromeCapsule()
             .clip(CircleShape)
-            .clickable(onClickLabel = "Open updates", role = Role.Button, onClick = onOpen)
+            .clickable(
+                onClickLabel = if (isJa) "更新を開く" else "Open updates",
+                role = Role.Button,
+                onClick = onOpen,
+            )
             .heightIn(min = 52.dp)
             .padding(start = if (first == null) 16.dp else 7.dp, end = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (first != null) {
-            MascotStack(colors = stack)
+            MascotStack(chats = stack)
         }
 
         Column(
@@ -94,7 +103,7 @@ internal fun UpdatesBar(updates: List<ChatUpdate>, onOpen: () -> Unit, modifier:
                     )
                 }
                 Text(
-                    text = UpdatesSummary.headline(updates),
+                    text = UpdatesSummary.headline(updates, isJa),
                     style = MaterialTheme.typography.titleSmall,
                     color = if (first == null) secondaryTint else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -102,7 +111,7 @@ internal fun UpdatesBar(updates: List<ChatUpdate>, onOpen: () -> Unit, modifier:
                 )
             }
             Text(
-                text = UpdatesSummary.subline(updates),
+                text = UpdatesSummary.subline(updates, isJa),
                 style = MaterialTheme.typography.bodySmall,
                 color = secondaryTint,
                 maxLines = 1,
@@ -121,15 +130,15 @@ internal fun UpdatesBar(updates: List<ChatUpdate>, onOpen: () -> Unit, modifier:
 
 /** Up to three mascots overlapping, the way a group of faces reads at a glance. */
 @Composable
-internal fun MascotStack(colors: List<String>, size: Dp = 28.dp, overlap: Dp = 12.dp) {
+internal fun MascotStack(chats: List<Chat>, size: Dp = 28.dp, overlap: Dp = 12.dp) {
     Row(horizontalArrangement = Arrangement.spacedBy(-overlap)) {
-        colors.forEach { color ->
+        chats.forEach { chat ->
             Box(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surface, CircleShape)
                     .padding(2.dp),
             ) {
-                MausAvatar(color = color, size = size, state = MausState.IDLE, animated = false)
+                ChatAvatar(chat = chat, size = size, state = MausState.IDLE, animated = false)
             }
         }
     }
@@ -143,23 +152,66 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
     val session = environment.session
     val state by session.state.collectAsState()
     val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
+    val language by environment.chatPreferences.language.collectAsState()
+    val isJa = language == com.openmausbot.companion.storage.AppLanguage.JA
     val strings = LocalAppStrings.current
     var selectedTab by remember { mutableStateOf(0) }
+    var inboxView by remember { mutableStateOf<InboxView?>(null) }
+    var loadingInbox by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        loadingInbox = true
+        inboxView = session.fetchInbox()
+        loadingInbox = false
+    }
 
     val updates = remember(state) { state.updates }
-    val summaries = remember(state, activityDetail) { state.chatSummaries(activityDetail) }
+    val summaries = remember(state, activityDetail, isJa) { state.chatSummaries(activityDetail, isJa) }
     val inboxItems = remember(updates) {
         updates.filter { it.kind == UpdateKind.NEEDS_YOU || it.chat.unread }
     }
     val activeItems = remember(updates) {
         updates.filter { it.kind == UpdateKind.WORKING || it.chat.busy }
     }
-    val doneItems = remember(updates, summaries) {
+    val doneItems = remember(updates, summaries, inboxView, state.bots, state.rooms, strings.doneTab) {
+        val fromServerInbox = inboxView?.rows.orEmpty()
+            .filter { it.tab == "done" }
+            .sortedByDescending { it.at }
+            .mapNotNull { row ->
+                val targetChat: Chat? = row.botId?.let { bid ->
+                    val bot = state.bots.firstOrNull { it.id == bid } ?: return@let null
+                    val tid = row.threadId
+                    Chat.BotChat(if (tid != null) bot.forTask(tid) ?: bot else bot)
+                } ?: row.threadId?.let { tid ->
+                    state.bots.firstOrNull { b -> b.threadId == tid || b.tasks.orEmpty().any { it.threadId == tid } }
+                        ?.let { b -> Chat.BotChat(b.forTask(tid) ?: b) }
+                        ?: state.rooms.firstOrNull { it.threadId == tid }?.let { Chat.RoomChat(it) }
+                }
+                targetChat?.let { chat ->
+                    ChatUpdate(
+                        chat = chat,
+                        kind = UpdateKind.TO_REVIEW,
+                        line = row.text?.takeIf { it.isNotBlank() }
+                            ?: row.title?.takeIf { it.isNotBlank() }
+                            ?: strings.doneTab,
+                    )
+                }
+            }
         val fromUpdates = updates.filter { it.kind == UpdateKind.TO_REVIEW && !it.chat.busy }
-        val seenIds = fromUpdates.map { it.chat.conversationId }.toSet()
+        val seenIds = (fromServerInbox + fromUpdates).map { it.chat.conversationId }.toSet()
+        // Include idle bots/threads even if their transcript has not been loaded on the phone yet.
         val completedSummaries = summaries
-            .filter { !it.chat.busy && it.lastActivity > 0 && it.chat.conversationId !in seenIds }
-            .sortedByDescending { it.lastActivity }
+            .filter { !it.chat.busy && it.chat.conversationId !in seenIds }
+            .sortedByDescending { summary ->
+                if (summary.lastActivity > 0) summary.lastActivity
+                else when (val c = summary.chat) {
+                    is Chat.BotChat -> c.bot.tasks.orEmpty()
+                        .firstOrNull { it.threadId == c.threadId }
+                        ?.let { it.updatedAt ?: it.createdAt }
+                        ?: c.bot.createdAt
+                    is Chat.RoomChat -> c.room.createdAt
+                }
+            }
             .map { summary ->
                 ChatUpdate(
                     chat = summary.chat,
@@ -167,7 +219,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                     line = summary.preview.ifBlank { strings.doneTab },
                 )
             }
-        fromUpdates + completedSummaries
+        fromServerInbox + fromUpdates + completedSummaries
     }
     val shown = when (selectedTab) {
         0 -> inboxItems
@@ -292,8 +344,10 @@ private fun UpdateRow(update: ChatUpdate, face: MausState, onOpen: () -> Unit) {
 
             if (update.kind == UpdateKind.NEEDS_YOU && card != null && card.isPending) {
                 if (card.skillRequest != null) {
+                    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                        com.openmausbot.companion.storage.AppLanguage.JA
                     Text(
-                        "Open the chat to review SKILL.md",
+                        if (isJa) "チャットを開いて SKILL.md を確認" else "Open the chat to review SKILL.md",
                         style = MaterialTheme.typography.labelMedium,
                         color = secondaryTint,
                         modifier = Modifier.padding(top = 6.dp),

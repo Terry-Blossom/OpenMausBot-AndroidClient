@@ -160,7 +160,7 @@ private fun ChromeButton(
  */
 @Composable
 internal fun HeaderBackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    TouchTarget(onClick = onBack, modifier = modifier, contentDescription = "Back") {
+    TouchTarget(onClick = onBack, modifier = modifier, contentDescription = LocalAppStrings.current.backLabel) {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
             contentDescription = null,

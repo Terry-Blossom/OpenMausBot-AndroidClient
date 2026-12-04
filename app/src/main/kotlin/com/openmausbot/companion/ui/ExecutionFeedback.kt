@@ -64,7 +64,8 @@ object LiveTail {
      * sighted reader through the mascot's face and through the interrupt button,
      * and reached a TalkBack reader through neither.
      */
-    fun workingLabel(name: String): String = "$name is working"
+    fun workingLabel(name: String, isJa: Boolean = false): String =
+        if (isJa) "$name が作業中" else "$name is working"
 }
 
 /**
@@ -140,10 +141,10 @@ object ActivityReceipt {
     }
 
     /** The badge word, which iOS gets from `status.capitalized`. */
-    fun label(status: ActivityStatus): String = when (status) {
-        ActivityStatus.RUNNING -> "Running"
-        ActivityStatus.SUCCESS -> "Success"
-        ActivityStatus.ERROR -> "Error"
+    fun label(status: ActivityStatus, isJa: Boolean = false): String = when (status) {
+        ActivityStatus.RUNNING -> if (isJa) "実行中" else "Running"
+        ActivityStatus.SUCCESS -> if (isJa) "完了" else "Success"
+        ActivityStatus.ERROR -> if (isJa) "エラー" else "Error"
     }
 
     /**
