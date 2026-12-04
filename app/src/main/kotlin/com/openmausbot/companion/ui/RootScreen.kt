@@ -22,8 +22,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.NotificationAuthorizationState
 import com.openmausbot.companion.core.NotificationOnboardingPolicy
@@ -356,6 +359,31 @@ internal fun notificationAuthorization(
         NotificationAuthorizationState.DETERMINED
 }
 
+internal class CallController {
+    var activeBot by mutableStateOf<Bot?>(null)
+    var minimized by mutableStateOf(false)
+
+    fun start(bot: Bot) {
+        activeBot = bot
+        minimized = false
+    }
+
+    fun minimize() {
+        minimized = true
+    }
+
+    fun expand() {
+        minimized = false
+    }
+
+    fun end() {
+        activeBot = null
+        minimized = false
+    }
+}
+
+internal val LocalCallController = staticCompositionLocalOf<CallController?> { null }
+
 @Composable
 private fun PairedScreen(
     resolution: NotificationTapCoordinator.Resolution?,
@@ -363,6 +391,7 @@ private fun PairedScreen(
     onCommit: (NotificationTapCoordinator.Resolution, CompanionNavigator) -> Unit,
 ) {
     val navigator = rememberCompanionNavigator(bondGeneration)
+    val callController = remember { CallController() }
 
     // Session already resolved the exact task; the coordinator records the
     // stack and consumes in one commit — keyed on generation so a superseded
@@ -374,13 +403,9 @@ private fun PairedScreen(
 
     BackHandler(enabled = navigator.canGoBack) { navigator.pop() }
 
-    // The reference's transitions, measured at 60 fps: into a screen, the one
-    // underneath slides 4% left while fading out and the new one fades in where
-    // it is (~100 ms); back, the top slides 7% right while fading and the one
-    // beneath fades in (~80 ms). No predictive-back preview. A change that keeps
-    // the depth and the kind of screen — a chat switching thread, a notification's
-    // thread resolving to its chat — is the same screen, re-read, not animated.
-    AnimatedContent(
+    CompositionLocalProvider(LocalCallController provides callController) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
         targetState = navigator.stack,
         contentKey = { stack -> stack.size to stack.last().transitionKey },
         transitionSpec = {
@@ -436,6 +461,17 @@ private fun PairedScreen(
             onBack = navigator::pop,
         )
     }
+    }
+            callController.activeBot?.let { callBot ->
+                CallScreen(
+                    bot = callBot,
+                    minimized = callController.minimized,
+                    onMinimize = callController::minimize,
+                    onExpand = callController::expand,
+                    onDismiss = callController::end,
+                )
+            }
+        }
     }
 }
 

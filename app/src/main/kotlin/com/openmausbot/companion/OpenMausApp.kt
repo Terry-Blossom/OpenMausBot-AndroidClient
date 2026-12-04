@@ -20,6 +20,7 @@ import com.openmausbot.companion.storage.DataStoreConnectionStore
 import com.openmausbot.companion.storage.OnboardingPreferences
 import com.openmausbot.companion.storage.KeystoreTokenStore
 import com.openmausbot.companion.ui.FilePreviews
+import com.openmausbot.companion.ui.UiPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,6 +67,7 @@ class OpenMausApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        UiPreferences.init(this)
         shareInbox = ShareInbox()
         ShareInbox.cleanStale(cacheDir)
         // Launch stays non-blocking. The preview store awaits the shared

@@ -289,7 +289,8 @@ private fun LoadedChat(
     var showingPlus by remember(threadId) { mutableStateOf(false) }
     // The bot on the line. Not saveable: a call does not survive a rotation's
     // teardown of the audio session any better than a phone call would.
-    var showingCall by remember { mutableStateOf(false) }
+    val callController = LocalCallController.current
+    val showingCall = callController?.activeBot != null
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -1010,7 +1011,7 @@ private fun LoadedChat(
                     },
                     onCall = {
                         focusManager.clearFocus()
-                        showingCall = true
+                        bot?.let { callController?.start(it) }
                     },
                     // A bot's face and its name pill are both the door to its
                     // profile; a room has no profile, so its pill opens the same
@@ -1132,7 +1133,7 @@ private fun LoadedChat(
                 onVoice = if (bot != null) {
                     {
                         focusManager.clearFocus()
-                        showingCall = true
+                        bot?.let { callController?.start(it) }
                     }
                 } else {
                     null
@@ -1234,10 +1235,6 @@ private fun LoadedChat(
             onShare = { filePreviews.share(item) },
             onOpen = { filePreviews.openWithSystem(item) },
         )
-    }
-
-    if (showingCall && bot != null) {
-        CallScreen(bot = bot, onDismiss = { showingCall = false })
     }
 }
 

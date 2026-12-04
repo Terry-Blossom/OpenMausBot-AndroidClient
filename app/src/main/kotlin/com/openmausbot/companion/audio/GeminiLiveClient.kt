@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.util.Base64
 import com.openmausbot.companion.core.LiveGeminiSession
+import com.openmausbot.companion.core.LiveRelayCommand
 import com.openmausbot.companion.core.Session
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -20,11 +21,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -76,7 +80,12 @@ internal class GeminiLiveClient(
     private val startedAtMs = System.currentTimeMillis()
     private val stateLock = Any()
     private val audioLock = Any()
-    private val waitingDelegations = mutableMapOf<String, Pair<String, String>>() // delegationId -> (callId, name)
+    private val relayMutex = Mutex()
+    private val relayOutbox = mutableListOf<JsonObject>()
+    private var relayDelivered = 0
+    private var flushJob: Job? = null
+    private data class PendingDelegation(val callId: String, val name: String, val timeoutJob: Job)
+    private val waitingDelegations = mutableMapOf<String, PendingDelegation>()
 
     fun start() {
         val wsUrl = liveSession.ws_url?.trim()
@@ -164,6 +173,11 @@ internal class GeminiLiveClient(
         ready.set(false)
         micJob?.cancel()
         pollJob?.cancel()
+        flushJob?.cancel()
+        synchronized(stateLock) {
+            waitingDelegations.values.forEach { it.timeoutJob.cancel() }
+            waitingDelegations.clear()
+        }
         socket?.close(1000, "hangup")
         socket = null
         cleanupAudio()
@@ -229,26 +243,63 @@ internal class GeminiLiveClient(
 
         val functionCalls = obj["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray
         if (functionCalls != null && functionCalls.isNotEmpty()) {
-            flushHeard()
+            val hadHeard = flushHeard()
             functionCalls.forEach { callEl ->
                 val callObj = callEl.jsonObject
                 val callId = callObj["id"]?.jsonPrimitive?.content ?: return@forEach
                 val name = callObj["name"]?.jsonPrimitive?.content ?: "delegate"
-                val delegationId = callId.replace(Regex("[^\\w.:-]"), "").take(64)
-                val argsText = callObj["args"]?.toString() ?: "{}"
-                waitingDelegations[delegationId] = callId to name
+                val delegationId = callId.replace(Regex("[^\\w.:-]"), "").take(120)
+                    .ifEmpty { "d${nowMs()}" }
+                if (!hadHeard) {
+                    val reqText = callObj["args"]?.jsonObject?.get("request")?.jsonPrimitive?.contentOrNull?.trim()
+                    if (!reqText.isNullOrEmpty()) {
+                        val endMs = nowMs()
+                        val startMs = (endMs - 1500L).coerceAtLeast(0L)
+                        relayEvent(buildJsonObject {
+                            put("type", "heard")
+                            put("text", reqText.take(2000))
+                            put("startMs", startMs)
+                            put("endMs", endMs)
+                        })
+                    }
+                }
+                val timeoutJob = scope.launch {
+                    delay(DELEGATE_TIMEOUT_MS)
+                    val removed = synchronized(stateLock) { waitingDelegations.remove(delegationId) }
+                    if (removed != null && !closed.get()) {
+                        sendToolResponse(
+                            callId = removed.callId,
+                            name = removed.name,
+                            result = "I am working on it; the result will follow as an update.",
+                        )
+                    }
+                }
+                synchronized(stateLock) {
+                    waitingDelegations[delegationId] = PendingDelegation(callId, name, timeoutJob)
+                }
                 relayEvent(buildJsonObject {
                     put("type", "delegate")
-                    put("delegationId", delegationId)
-                    put("content", argsText)
+                    put("id", delegationId)
+                    put("atMs", nowMs())
                 })
+            }
+        }
+
+        val cancelledIds = obj["toolCallCancellation"]?.jsonObject?.get("ids")?.jsonArray
+        if (cancelledIds != null && cancelledIds.isNotEmpty()) {
+            synchronized(stateLock) {
+                cancelledIds.forEach { elem ->
+                    val cid = elem.jsonPrimitive.contentOrNull ?: return@forEach
+                    val key = cid.replace(Regex("[^\\w.:-]"), "").take(120)
+                    waitingDelegations.remove(key)?.timeoutJob?.cancel()
+                }
             }
         }
     }
 
-    private fun flushHeard() {
+    private fun flushHeard(): Boolean {
         val text = heardBuffer.toString().trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty()) return false
         heardBuffer.clear()
         val endMs = nowMs()
         val startMs = (endMs - 1500L).coerceAtLeast(0L)
@@ -258,6 +309,7 @@ internal class GeminiLiveClient(
             put("startMs", startMs)
             put("endMs", endMs)
         })
+        return true
     }
 
     private fun endSpeaking() {
@@ -388,17 +440,102 @@ internal class GeminiLiveClient(
         }
     }
 
+    private fun sendToolResponse(callId: String, name: String, result: String) {
+        sendJson(buildJsonObject {
+            putJsonObject("toolResponse") {
+                putJsonArray("functionResponses") {
+                    addJsonObject {
+                        put("id", callId)
+                        put("name", name)
+                        putJsonObject("response") {
+                            put("result", result)
+                        }
+                    }
+                }
+            }
+        })
+    }
+
     private fun relayEvent(event: JsonObject) {
         val token = relayToken ?: return
+        if (closed.get()) return
         scope.launch {
-            runCatching {
-                session.relayLive(
+            relayMutex.withLock {
+                relayOutbox.add(event)
+                if (flushJob?.isActive != true) {
+                    flushJob = scope.launch { flushRelayOutbox(token) }
+                }
+            }
+        }
+    }
+
+    private suspend fun flushRelayOutbox(token: String) {
+        while (scope.isActive && !closed.get()) {
+            val batch: List<JsonObject>
+            val fromIndex: Int
+            relayMutex.withLock {
+                if (relayOutbox.isEmpty()) return
+                batch = relayOutbox.take(MAX_RELAY_BATCH)
+                fromIndex = relayDelivered
+            }
+            try {
+                val res = session.relayLive(
                     sessionId = liveSession.session_id,
                     token = token,
                     bodyFields = buildJsonObject {
-                        putJsonArray("events") { add(event) }
+                        putJsonArray("events") { batch.forEach { add(it) } }
+                        put("from", fromIndex)
                     },
                 )
+                relayMutex.withLock {
+                    val count = minOf(batch.size, relayOutbox.size)
+                    repeat(count) { relayOutbox.removeAt(0) }
+                    relayDelivered += count
+                }
+                applyCommands(res.commands)
+                if (res.closed) return
+            } catch (_: Throwable) {
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun applyCommands(commands: List<LiveRelayCommand>) {
+        for (cmd in commands) {
+            if (closed.get()) return
+            if (cmd.type == "close") {
+                close()
+                scope.launch(Dispatchers.Main) { onEnded("ended") }
+                return
+            }
+            val delegId = cmd.delegationId
+            if (delegId != null) {
+                val pending = synchronized(stateLock) { waitingDelegations.remove(delegId) }
+                if (pending != null) {
+                    pending.timeoutJob.cancel()
+                    sendToolResponse(
+                        callId = pending.callId,
+                        name = pending.name,
+                        result = cmd.content ?: "",
+                    )
+                    continue
+                }
+            }
+            val content = cmd.content
+            if (!content.isNullOrBlank()) {
+                sendJson(buildJsonObject {
+                    putJsonObject("clientContent") {
+                        putJsonArray("turns") {
+                            addJsonObject {
+                                put("role", "user")
+                                putJsonArray("parts") {
+                                    addJsonObject { put("text", "$DESKTOP_COMMAND_PREFIX $content") }
+                                }
+                            }
+                        }
+                        put("turnComplete", cmd.kind != "thinking")
+                    }
+                })
             }
         }
     }
@@ -415,58 +552,16 @@ internal class GeminiLiveClient(
                         bodyFields = buildJsonObject { put("wait", true) },
                     )
                     failures = 0
-                    res.commands.forEach { cmd ->
-                        if (cmd.type == "close") {
-                            close()
-                            scope.launch(Dispatchers.Main) { onEnded("ended") }
-                            return@launch
-                        }
-                        val delegId = cmd.delegationId
-                        if (delegId != null) {
-                            val pair = waitingDelegations.remove(delegId)
-                            if (pair != null) {
-                                sendJson(buildJsonObject {
-                                    putJsonObject("toolResponse") {
-                                        putJsonArray("functionResponses") {
-                                            addJsonObject {
-                                                put("id", pair.first)
-                                                put("name", pair.second)
-                                                putJsonObject("response") {
-                                                    put("result", cmd.content ?: "")
-                                                }
-                                            }
-                                        }
-                                    }
-                                })
-                                continue
-                            }
-                        }
-                        val content = cmd.content
-                        if (!content.isNullOrBlank()) {
-                            sendJson(buildJsonObject {
-                                putJsonObject("clientContent") {
-                                    putJsonArray("turns") {
-                                        addJsonObject {
-                                            put("role", "user")
-                                            putJsonArray("parts") {
-                                                addJsonObject { put("text", content) }
-                                            }
-                                        }
-                                    }
-                                    put("turnComplete", cmd.kind != "thinking")
-                                }
-                            })
-                        }
-                    }
+                    applyCommands(res.commands)
                     if (res.closed) return@launch
                 } catch (_: Throwable) {
                     failures += 1
-                    if (failures >= 4) {
+                    if (failures >= 5) {
                         close()
                         scope.launch(Dispatchers.Main) { onEnded("relay_unavailable") }
                         return@launch
                     }
-                    delay(500L * failures)
+                    delay(1000L * failures)
                 }
             }
         }
@@ -478,5 +573,8 @@ internal class GeminiLiveClient(
         private const val INPUT_SAMPLE_RATE = 16000
         private const val OUTPUT_SAMPLE_RATE = 24000
         private const val MIC_CHUNK_BYTES = 3200 // 100ms of 16kHz 16-bit mono PCM
+        private const val DELEGATE_TIMEOUT_MS = 8_000L
+        private const val MAX_RELAY_BATCH = 20
+        private const val DESKTOP_COMMAND_PREFIX = "[OpenMausBot]"
     }
 }

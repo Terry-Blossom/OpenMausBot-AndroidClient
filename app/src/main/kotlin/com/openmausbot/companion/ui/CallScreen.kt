@@ -11,18 +11,27 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,16 +44,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.openmausbot.companion.R
 import com.openmausbot.companion.audio.CallSpeaker
 import com.openmausbot.companion.audio.GeminiLiveClient
@@ -70,7 +81,13 @@ import kotlinx.coroutines.launch
  * announced, not answered by voice; answering them happens in the chat.
  */
 @Composable
-internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
+internal fun CallScreen(
+    bot: Bot,
+    minimized: Boolean = false,
+    onMinimize: () -> Unit = {},
+    onExpand: () -> Unit = {},
+    onDismiss: () -> Unit,
+) {
     val environment = LocalCompanion.current
     val session = environment.session
     val microphone = environment.dictation
@@ -92,7 +109,7 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
     val announcedRequests = remember { mutableSetOf<String>() }
     var started by remember { mutableStateOf(false) }
     var sayGeneration by remember { mutableStateOf(0) }
-    var speakerOn by remember { mutableStateOf(false) }
+    var speakerOn by remember { mutableStateOf(UiPreferences.callSpeakerOn.value) }
     var callEnded by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableStateOf(0) }
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
@@ -361,65 +378,179 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         }
     }
 
-    Dialog(
-        onDismissRequest = ::hangUp,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        BackHandler { hangUp() }
-        val tint = Color(MausPalette.argb(current.color))
-        val pulse = rememberInfiniteTransition(label = "speaking")
-        val breathe by pulse.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.06f,
-            animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
-            label = "breathe",
-        )
-        val (leftIcon, leftLabel, leftEnabled) = if (liveActive) {
-            Triple(
-                R.drawable.ic_mic,
-                if (liveMuted) strings.unmuteLabel else strings.muteLabel,
-                true,
-            )
-        } else {
-            Triple(R.drawable.ic_pan_tool, strings.interruptAndSpeakLabel, phase == CallPhase.SPEAKING)
-        }
+    val tint = Color(MausPalette.argb(current.color))
+    val phaseLabel = when (phase) {
+        CallPhase.LISTENING -> strings.callListening
+        CallPhase.SPEAKING -> strings.callSpeaking
+        CallPhase.SENDING -> strings.callSending
+        CallPhase.WORKING -> if (liveActive) strings.callInProgress else CallRules.phaseText(phase, current.name, isJa)
+    }
+    val elapsedLabel = String.format("%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
+
+    if (minimized) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
-                .background(tint.copy(alpha = 0.18f))
-                .systemBarsPadding(),
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .zIndex(100f),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onExpand),
             ) {
-                Spacer(Modifier.weight(1f))
-                BotAvatar(
-                    bot = current,
-                    size = 160.dp,
-                    state = if (phase == CallPhase.SPEAKING) MausState.HAPPY else MausState.forChat(Chat.BotChat(current), messages.lastOrNull()),
-                    contentDescription = current.name,
-                    modifier = Modifier.graphicsLayer {
-                        val scale = if (phase == CallPhase.SPEAKING) breathe else 1f
-                        scaleX = scale
-                        scaleY = scale
-                    },
-                )
-                Text(text = current.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = String.format("%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = secondaryTint,
-                )
-                val phaseLabel = when (phase) {
-                    CallPhase.LISTENING -> strings.callListening
-                    CallPhase.SPEAKING -> strings.callSpeaking
-                    CallPhase.SENDING -> strings.callSending
-                    CallPhase.WORKING -> if (liveActive) strings.callInProgress else CallRules.phaseText(phase, current.name, isJa)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BotAvatar(
+                        bot = current,
+                        size = 34.dp,
+                        state = if (phase == CallPhase.SPEAKING) MausState.HAPPY else MausState.IDLE,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = current.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "$phaseLabel · $elapsedLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (liveActive) {
+                        TouchTarget(
+                            onClick = ::interrupt,
+                            size = 38.dp,
+                            contentDescription = if (liveMuted) strings.unmuteLabel else strings.muteLabel,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(
+                                        if (liveMuted) MaterialTheme.colorScheme.error.copy(alpha = 0.2f)
+                                        else secondaryTint.copy(alpha = 0.16f),
+                                        CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_mic),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    TouchTarget(
+                        onClick = ::hangUp,
+                        size = 38.dp,
+                        contentDescription = strings.hangUp,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(MaterialTheme.colorScheme.error, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_call_end),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onError,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
-                Text(text = phaseLabel, style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
+            }
+        }
+        return
+    }
+
+    BackHandler(enabled = !minimized) { onMinimize() }
+    val pulse = rememberInfiniteTransition(label = "speaking")
+    val breathe by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
+        label = "breathe",
+    )
+    val (leftIcon, leftLabel, leftEnabled) = if (liveActive) {
+        Triple(
+            R.drawable.ic_mic,
+            if (liveMuted) strings.unmuteLabel else strings.muteLabel,
+            true,
+        )
+    } else {
+        Triple(R.drawable.ic_pan_tool, strings.interruptAndSpeakLabel, phase == CallPhase.SPEAKING)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f)
+            .background(MaterialTheme.colorScheme.surface)
+            .background(tint.copy(alpha = 0.18f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .systemBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.Start,
+        ) {
+            ChromeButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = strings.backLabel,
+                onClick = onMinimize,
+                size = 40.dp,
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Spacer(Modifier.weight(1f))
+            BotAvatar(
+                bot = current,
+                size = 160.dp,
+                state = if (phase == CallPhase.SPEAKING) MausState.HAPPY else MausState.forChat(Chat.BotChat(current), messages.lastOrNull()),
+                contentDescription = current.name,
+                modifier = Modifier.graphicsLayer {
+                    val scale = if (phase == CallPhase.SPEAKING) breathe else 1f
+                    scaleX = scale
+                    scaleY = scale
+                },
+            )
+            Text(text = current.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = elapsedLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = secondaryTint,
+            )
+            Text(text = phaseLabel, style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
                 val displayTranscript = when {
                     liveActive && phase == CallPhase.SPEAKING && liveSaid.isNotEmpty() -> liveSaid
                     liveActive && liveHeard.isNotEmpty() -> liveHeard
@@ -451,8 +582,10 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                 ) {
                     TouchTarget(
                         onClick = {
-                            speakerOn = !speakerOn
-                            applyAudioRoute(speakerOn)
+                            val next = !speakerOn
+                            speakerOn = next
+                            UiPreferences.setCallSpeakerOn(context, next)
+                            applyAudioRoute(next)
                         },
                         size = 68.dp,
                         contentDescription = if (speakerOn) strings.speakerOnLabel else strings.earpieceLabel,
@@ -515,4 +648,3 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
             }
         }
     }
-}
