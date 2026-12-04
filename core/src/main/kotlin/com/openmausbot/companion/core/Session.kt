@@ -1877,6 +1877,49 @@ class Session(
         }
     }
 
+    suspend fun setBotPinned(forBot: Bot, pinned: Boolean): Bot? = patchBotFields(
+        forBot,
+        kotlinx.serialization.json.buildJsonObject { put("pinned", kotlinx.serialization.json.JsonPrimitive(pinned)) },
+    )
+
+    suspend fun setBotUnread(forBot: Bot, unread: Boolean): Bot? = patchBotFields(
+        forBot,
+        kotlinx.serialization.json.buildJsonObject { put("unread", kotlinx.serialization.json.JsonPrimitive(unread)) },
+    )
+
+    suspend fun setBotHidden(forBot: Bot, hidden: Boolean): Bot? = patchBotFields(
+        forBot,
+        kotlinx.serialization.json.buildJsonObject { put("hidden", kotlinx.serialization.json.JsonPrimitive(hidden)) },
+    )
+
+    private suspend fun patchBotFields(forBot: Bot, body: kotlinx.serialization.json.JsonObject): Bot? {
+        val activeClient = client ?: return null
+        return try {
+            val updated = activeClient.patchBot(forBot.id, body)
+            currentCoroutineContext().ensureActive()
+            _state.update { it.apply(Frame.Bot(updated)) }
+            updated
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _actionError.value = error.message
+            null
+        }
+    }
+
+    suspend fun deleteBot(forBot: Bot): Boolean {
+        val activeClient = client ?: return false
+        return try {
+            activeClient.deleteBot(forBot.id)
+            currentCoroutineContext().ensureActive()
+            _state.update { it.copy(bots = it.bots.filterNot { b -> b.id == forBot.id }) }
+            true
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _actionError.value = error.message
+            false
+        }
+    }
+
     /**
      * The model catalog lives on the paired computer because availability
      * depends on which engines are installed and signed in there.

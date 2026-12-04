@@ -74,37 +74,64 @@ internal fun MausAvatar(
     val clock = remember { MausFrameClock() }
     val resolvedBodyId = bodyId ?: MausSilhouette.defaultBody
     val isSteelCursor = color == "chrome" && resolvedBodyId == MausBodies.DEFAULT_ID && bodyColor == null
-    val facePaintColor = remember(faceColor, isSteelCursor) {
-        MausPalette.parseHexOrNull(faceColor)?.let(::Color)
-            ?: if (isSteelCursor) Color(0xFF1E2833) else Color.White
+    val isObjectBody = resolvedBodyId.startsWith("obj-") || resolvedBodyId == "star" || resolvedBodyId == "shield"
+    val facePaintColor = remember(faceColor, isSteelCursor, isObjectBody) {
+        when (faceColor?.trim()?.lowercase()) {
+            "white" -> Color.White
+            "black" -> Color(0xFF1A1A1A)
+            else -> MausPalette.parseHexOrNull(faceColor)?.let(::Color)
+                ?: when {
+                    isSteelCursor -> Color(0xFF1E2833)
+                    isObjectBody -> Color(0xFF1A1A1A)
+                    else -> Color.White
+                }
+        }
     }
-    val body = remember(color, resolvedBodyId, material, bodyColor) {
+    val body = remember(color, resolvedBodyId, material, bodyColor, isObjectBody) {
         val bounds = MausSilhouette.faceBoxBounds(resolvedBodyId)
         val base = MausPalette.parseHexOrNull(bodyColor) ?: MausPalette.argb(color)
         val w = (bounds.right - bounds.left).coerceAtLeast(1f)
         val h = (bounds.bottom - bounds.top).coerceAtLeast(1f)
-        val isMatte = material == "matte"
-        val stops = if (isMatte) {
-            arrayOf(
-                0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.24)),
-                0.58f to Color(base),
-                1f to Color(MausPalette.mix(base, 0xFF000000.toInt(), 0.20)),
-            )
-        } else {
-            arrayOf(
-                0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.60)),
-                0.48f to Color(base),
-                1f to Color(MausPalette.mix(base, 0xFF000000.toInt(), 0.42)),
-            )
+        when {
+            material == "metallic" -> {
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.72)),
+                        0.42f to Color(base),
+                        1f to Color(MausPalette.mix(base, 0xFF000000.toInt(), 0.48)),
+                    ),
+                    center = Offset(bounds.left + w * 0.34f, bounds.top + h * 0.26f),
+                    radius = max(w, h) * 0.90f,
+                )
+            }
+            isObjectBody || material == "matte" -> {
+                // Clean PC matte/flat fill for obj-*, star, and shield (unless metallic).
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.08)),
+                        0.70f to Color(base),
+                        1f to Color(MausPalette.mix(base, 0xFF000000.toInt(), 0.08)),
+                    ),
+                    center = Offset(bounds.left + w * 0.36f, bounds.top + h * 0.28f),
+                    radius = max(w, h) * 1.0f,
+                )
+            }
+            else -> {
+                // Classic PC linear gradient for cursor, blob, circle, etc.
+                Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.55)),
+                        0.55f to Color(base),
+                        1f to Color(MausPalette.mix(base, 0xFF000000.toInt(), 0.42)),
+                    ),
+                    start = Offset(bounds.right, bounds.top),
+                    end = Offset(bounds.left, bounds.bottom),
+                )
+            }
         }
-        Brush.radialGradient(
-            colorStops = stops,
-            center = Offset(bounds.left + w * 0.34f, bounds.top + h * 0.26f),
-            radius = max(w, h) * 0.92f,
-        )
     }
     val specular = remember(resolvedBodyId, material) {
-        if (material == "matte") {
+        if (material != "metallic") {
             null
         } else {
             val bounds = MausSilhouette.faceBoxBounds(resolvedBodyId)
@@ -112,12 +139,12 @@ internal fun MausAvatar(
             val h = (bounds.bottom - bounds.top).coerceAtLeast(1f)
             Brush.radialGradient(
                 colorStops = arrayOf(
-                    0f to Color.White.copy(alpha = if (material == "metallic") 0.50f else 0.30f),
-                    0.45f to Color.White.copy(alpha = if (material == "metallic") 0.14f else 0.06f),
+                    0f to Color.White.copy(alpha = 0.56f),
+                    0.42f to Color.White.copy(alpha = 0.16f),
                     1f to Color.Transparent,
                 ),
                 center = Offset(bounds.left + w * 0.32f, bounds.top + h * 0.24f),
-                radius = max(w, h) * 0.55f,
+                radius = max(w, h) * 0.50f,
             )
         }
     }

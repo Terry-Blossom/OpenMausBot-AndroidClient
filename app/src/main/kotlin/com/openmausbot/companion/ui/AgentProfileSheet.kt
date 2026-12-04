@@ -106,11 +106,12 @@ import kotlinx.coroutines.withContext
 internal fun AgentProfileSheet(
     bot: Bot,
     onDismiss: () -> Unit,
-    onOpenOverview: (String) -> Unit,
+    onOpenOverview: (String) -> Unit = {},
     onOpenComputer: (String) -> Unit = {},
     onOpenConnectedApps: () -> Unit = {},
     onOpenRoutines: () -> Unit = {},
     onShare: () -> Unit = {},
+    onSelectThread: ((Bot) -> Unit)? = null,
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
@@ -251,14 +252,18 @@ internal fun AgentProfileSheet(
                     }
                 }
 
+                val strings = LocalAppStrings.current
+                var profileTab by rememberSaveable { mutableStateOf(0) }
+                var showAllThreads by rememberSaveable { mutableStateOf(false) }
+
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     BotAvatar(
                         bot = current,
-                        size = 92.dp,
+                        size = 76.dp,
                         state = MausState.IDLE,
                         contentDescription = current.name,
                     )
@@ -268,121 +273,320 @@ internal fun AgentProfileSheet(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { editing = true }
-                            .padding(horizontal = 18.dp, vertical = 7.dp),
-                    ) {
+                    if (current.title.isNotBlank()) {
                         Text(
-                            text = if (isJa) "編集" else "Edit",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = current.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryTint,
                         )
                     }
-                }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp)),
-                ) {
-                    ProfileNavRow(
-                        icon = Icons.Filled.Info,
-                        title = if (isJa) "ライブラリ" else "Library",
-                        trailing = null,
-                        onClick = { onOpenOverview(current.id) },
-                    )
-                    HorizontalDivider(color = AppColors.hairline)
-                    ProfileNavRow(
-                        iconPainter = painterResource(R.drawable.ic_display),
-                        title = if (isJa) "コンピューター" else "Computer",
-                        trailing = if (current.busy == true) "Working" else "Idle",
-                        onClick = {
-                            onDismiss()
-                            onOpenComputer(current.id)
-                        },
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isJa) "Botを設定" else "Bot Settings",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = secondaryTint,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp)),
-                    ) {
-                        ProfileNavRow(
-                            iconPainter = painterResource(R.drawable.ic_connect_apps),
-                            title = if (isJa) "アプリ連携" else "Connected Apps",
-                            trailing = null,
-                            onClick = {
-                                onDismiss()
-                                onOpenConnectedApps()
-                            },
-                        )
-                        HorizontalDivider(color = AppColors.hairline)
-                        ProfileNavRow(
-                            iconPainter = painterResource(R.drawable.ic_schedule),
-                            title = if (isJa) "ルーチン" else "Routines",
-                            trailing = null,
-                            onClick = {
-                                onDismiss()
-                                onOpenRoutines()
-                            },
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // PC-style 3-tab segmented pill: 詳細 | ライブラリ | コンピューター
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(top = 8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = if (isJa) "通知" else "Notifications",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Switch(
-                            checked = form.notifications,
-                            onCheckedChange = { next ->
-                                form = form.copy(notifications = next)
-                                scope.launch {
-                                    session.updateProfile(
-                                        BotProfilePatch(notifications = next),
-                                        forBot = current,
+                        val tabs = listOf(strings.detailsTab, strings.libraryTab, strings.computerTab)
+                        tabs.forEachIndexed { idx, label ->
+                            val selected = profileTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+                                    .clickable { profileTab = idx }
+                                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else secondaryTint,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                when (profileTab) {
+                    0 -> {
+                        // 詳細 tab — matches PC bot inspector panel
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            val effortLabel = current.modelSelection.effort?.replaceFirstChar { it.uppercase() } ?: "Medium"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { editing = true }
+                                    .padding(horizontal = 6.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = strings.modelLabel,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ProviderBadge(
+                                    provider = "${current.modelSelection.instanceId} ${current.modelSelection.model}",
+                                    size = 16.dp,
+                                )
+                                Text(
+                                    text = "${current.modelSelection.model.take(18)} · $effortLabel",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = secondaryTint,
+                                    maxLines = 1,
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = secondaryTint,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { editing = true }
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = strings.reasoningLabel,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                ) {
+                                    Text(
+                                        text = effortLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-                            },
-                        )
+                            }
+
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.memoryLabel,
+                                trailing = null,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.skillsLabel,
+                                trailing = strings.noneLabel,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.workFolderLabel,
+                                trailing = strings.privateLabel,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                            ProfileNavRow(
+                                iconPainter = painterResource(R.drawable.ic_schedule),
+                                title = strings.routinesLabel,
+                                trailing = strings.noneLabel,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenRoutines()
+                                },
+                            )
+                        }
+
+                        HorizontalDivider(color = AppColors.hairline)
+
+                        // 会話 section
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = strings.conversationsLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = secondaryTint,
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.AddCircle,
+                                title = strings.newConversation,
+                                trailing = null,
+                                onClick = {
+                                    scope.launch {
+                                        session.createTask(current, null)?.let { created ->
+                                            onSelectThread?.invoke(created) ?: onDismiss()
+                                        }
+                                    }
+                                },
+                            )
+                            val threads = remember(current) {
+                                val all = current.tasks.orEmpty().filter { it.archivedAt == null }
+                                val main = all.firstOrNull { it.threadId == current.threadId }
+                                val rest = all.filter { it.threadId != current.threadId }.sortedByDescending { it.createdAt }
+                                listOfNotNull(main) + rest
+                            }
+                            val visibleList = if (showAllThreads) threads else threads.take(3)
+                            visibleList.forEach { task ->
+                                val isMain = task.threadId == current.threadId
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isMain) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f) else Color.Transparent)
+                                        .clickable {
+                                            val target = current.forTask(task.threadId) ?: current
+                                            onSelectThread?.invoke(target) ?: onDismiss()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = task.title.takeIf { it.isNotBlank() } ?: "Untitled",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isMain) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (isMain) {
+                                        Text(
+                                            text = "★ Main",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = secondaryTint,
+                                        )
+                                    }
+                                }
+                            }
+                            if (threads.size > 3 && !showAllThreads) {
+                                TextButton(onClick = { showAllThreads = true }) {
+                                    Text(if (isJa) "さらに ${threads.size - 3} 件を表示" else "Show ${threads.size - 3} more")
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = AppColors.hairline)
+
+                        // この会話 section
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = strings.thisConversation,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = secondaryTint,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.AddCircle,
+                                title = strings.startFresh,
+                                trailing = null,
+                                onClick = {
+                                    scope.launch {
+                                        session.createTask(current, null)?.let { created ->
+                                            onSelectThread?.invoke(created) ?: onDismiss()
+                                        }
+                                    }
+                                },
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.usageLabel,
+                                trailing = null,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.activityLabel,
+                                trailing = null,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.inspectorLabel,
+                                trailing = null,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                        }
                     }
-                    Text(
-                        text = if (isJa) {
-                            "このBotが完了したとき、または対応を待っているときに通知"
-                        } else {
-                            "Notify when this bot finishes or is waiting for your response"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryTint,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+                    1 -> {
+                        // ライブラリ tab
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp)),
+                        ) {
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.memoryLabel,
+                                trailing = null,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                            HorizontalDivider(color = AppColors.hairline)
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.skillsLabel,
+                                trailing = null,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                            HorizontalDivider(color = AppColors.hairline)
+                            ProfileNavRow(
+                                icon = Icons.Filled.Info,
+                                title = strings.workFolderLabel,
+                                trailing = strings.privateLabel,
+                                onClick = { onOpenOverview(current.id) },
+                            )
+                        }
+                    }
+                    else -> {
+                        // コンピューター tab
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp)),
+                        ) {
+                            ProfileNavRow(
+                                iconPainter = painterResource(R.drawable.ic_display),
+                                title = strings.computerTab,
+                                trailing = if (current.busy == true) "Working" else "Idle",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenComputer(current.id)
+                                },
+                            )
+                            HorizontalDivider(color = AppColors.hairline)
+                            ProfileNavRow(
+                                iconPainter = painterResource(R.drawable.ic_connect_apps),
+                                title = strings.connectedApps,
+                                trailing = null,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenConnectedApps()
+                                },
+                            )
+                        }
+                    }
                 }
             }
             return@ModalBottomSheet

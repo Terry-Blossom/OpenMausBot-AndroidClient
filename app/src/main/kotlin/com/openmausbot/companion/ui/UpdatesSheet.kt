@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -133,74 +134,102 @@ internal fun MascotStack(colors: List<String>, size: Dp = 28.dp, overlap: Dp = 1
     }
 }
 
-/** What the pill opens: the active chats, grouped by what they need. */
+/** PC-style Inbox popup with 3 tabs: Inbox / Active threads / Done. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
     val session = LocalCompanion.current.session
     val state by session.state.collectAsState()
+    val strings = LocalAppStrings.current
+    var selectedTab by remember { mutableStateOf(0) }
 
     val updates = remember(state) { state.updates }
-    val sections = remember(updates) {
-        UpdateKind.entries.mapNotNull { kind ->
-            val items = updates.filter { it.kind == kind }
-            if (items.isEmpty()) null else kind to items
-        }
+    val inboxItems = remember(updates) {
+        updates.filter { it.kind == UpdateKind.NEEDS_YOU || it.chat.unread }
     }
-    // One pass over the fleet rather than one per row: resolving a face walks the
-    // chat's visible transcript.
+    val activeItems = remember(updates) {
+        updates.filter { it.kind == UpdateKind.WORKING || it.chat.busy }
+    }
+    val doneItems = remember(updates) {
+        updates.filter { it.kind == UpdateKind.TO_REVIEW && !it.chat.busy }
+    }
+    val shown = when (selectedTab) {
+        0 -> inboxItems
+        1 -> activeItems
+        else -> doneItems
+    }
     val faces = remember(state, updates) {
         updates.associate { it.id to MausState.forChat(it.chat, state) }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Updates", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text(UpdatesSummary.count(updates), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 3-tab bar matching PC Inbox popup
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val tabs = listOf(
+                    Triple(0, strings.inbox, inboxItems.size),
+                    Triple(1, strings.activeThreads, activeItems.size),
+                    Triple(2, strings.doneTab, doneItems.size),
+                )
+                tabs.forEach { (index, title, count) ->
+                    val active = selectedTab == index
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (active) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                            .clickable { selectedTab = index }
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (count > 0) "$title ($count)" else title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
-            if (sections.isEmpty()) {
-                item(key = "empty") {
-                    EmptyState(
-                        title = UpdatesSummary.EMPTY_TITLE,
-                        description = UpdatesSummary.EMPTY_DESCRIPTION,
-                        modifier = Modifier.padding(top = 24.dp),
-                    )
-                }
-            }
-
-            sections.forEach { (kind, items) ->
-                item(key = "section-$kind") {
-                    Text(
-                        text = UpdatesSummary.sectionLabel(kind),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
-                        // Needs you wears the colour of the chat that heads it;
-                        // the other two stay quiet.
-                        color = if (kind == UpdateKind.NEEDS_YOU) {
-                            Color(MausPalette.argb(items.first().chat.color))
-                        } else {
-                            secondaryTint
-                        },
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
-                    )
-                }
-                items(items, key = { it.id }) { update ->
-                    UpdateRow(
-                        update = update,
-                        face = faces[update.id] ?: MausState.IDLE,
-                        onOpen = { onOpen(update.chat) },
-                    )
+            LazyColumn(
+                modifier = Modifier.heightIn(min = 220.dp, max = 520.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+            ) {
+                if (shown.isEmpty()) {
+                    item(key = "empty-$selectedTab") {
+                        EmptyState(
+                            title = when (selectedTab) {
+                                0 -> strings.inbox
+                                1 -> strings.activeThreads
+                                else -> strings.doneTab
+                            },
+                            description = strings.noMessagesYet,
+                            modifier = Modifier.padding(top = 24.dp),
+                        )
+                    }
+                } else {
+                    items(shown, key = { "${selectedTab}-${it.id}" }) { update ->
+                        UpdateRow(
+                            update = update,
+                            face = faces[update.id] ?: MausState.IDLE,
+                            onOpen = { onOpen(update.chat) },
+                        )
+                    }
                 }
             }
         }

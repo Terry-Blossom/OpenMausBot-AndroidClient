@@ -366,6 +366,14 @@ class CompanionClient(
         ).bot
     }
 
+    suspend fun patchBot(botId: String, body: JsonObject): Bot = send<BotResponse>(
+        makeRequest("PATCH", "/api/bots/${segment(botId)}", body = body),
+    ).bot
+
+    suspend fun deleteBot(botId: String) {
+        sendUnit(makeRequest("DELETE", "/api/bots/${segment(botId)}"))
+    }
+
     /**
      * A captured task changes only that task's model. The optional legacy form
      * retains the narrow profile/default model route for older callers.
@@ -510,6 +518,10 @@ class CompanionClient(
             body = buildJsonObject {
                 put("botId", botId)
                 put("threadId", threadId)
+                put("client", "android")
+                put("relays", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.JsonPrimitive("gemini"))
+                })
             },
         ),
     )

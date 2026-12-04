@@ -189,10 +189,11 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         started = true
         spokenIds += messages.map { it.id }
         val liveCfg = session.configStatus()?.live
-        val useLive = liveCfg?.configured == true && (liveCfg.provider == "gemini" || liveCfg.provider == null)
-        if (useLive) {
+        val wantsGeminiLive = liveCfg?.provider == "gemini" || (liveCfg?.configured == true && liveCfg.provider == null)
+        if (wantsGeminiLive || liveCfg == null) {
             phase = CallPhase.WORKING
-            val res = runCatching { session.startLiveSession(current.id, current.threadId) }.getOrNull()
+            val attempt = runCatching { session.startLiveSession(current.id, current.threadId) }
+            val res = attempt.getOrNull()
             val gemini = res?.transport?.session
             if (res != null && res.transport.type == "gemini" && gemini != null) {
                 liveCallId = res.call.callId
@@ -224,6 +225,12 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                 return@LaunchedEffect
             }
             res?.call?.callId?.let { id -> scope.launch { session.endLiveCall(id) } }
+            if (wantsGeminiLive) {
+                // Never silently drop to fake STT+TTS when Gemini Live is configured on the host.
+                val err = attempt.exceptionOrNull()?.message
+                note = err ?: "Gemini Live 通話の開始に失敗しました。"
+                return@LaunchedEffect
+            }
         }
         startTurnFallback()
     }
@@ -349,7 +356,14 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.labelLarge,
                     color = secondaryTint,
                 )
-                Text(text = CallRules.phaseText(phase, current.name), style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
+                val strings = LocalAppStrings.current
+                val phaseLabel = when (phase) {
+                    CallPhase.LISTENING -> strings.callListening
+                    CallPhase.SPEAKING -> strings.callSpeaking
+                    CallPhase.SENDING -> strings.callSending
+                    CallPhase.WORKING -> if (liveActive) strings.callInProgress else CallRules.phaseText(phase, current.name)
+                }
+                Text(text = phaseLabel, style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
                 val displayTranscript = when {
                     liveActive && phase == CallPhase.SPEAKING && liveSaid.isNotEmpty() -> liveSaid
                     liveActive && liveHeard.isNotEmpty() -> liveHeard

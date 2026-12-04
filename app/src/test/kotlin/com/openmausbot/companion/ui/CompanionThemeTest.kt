@@ -70,7 +70,7 @@ class CompanionThemeTest {
     @Test
     fun lightInvertsTheOneFilledAction() {
         val light = renderBoth().getValue(false)
-        assertEquals(Color(0xFFF4F3EE), light.background)
+        assertEquals(Color(0xFFF5F5F5), light.background)
         assertEquals(Color(0xFF1C1C1C), light.primary)
     }
 

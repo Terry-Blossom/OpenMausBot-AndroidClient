@@ -29,9 +29,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -268,11 +270,32 @@ fun SettingsScreen(
                 }
             }
 
-            if (matches(strings.chatAndDisplay, strings.activityDetail, strings.quickReplies, "chat")) {
+            if (matches(strings.chatAndDisplay, strings.activityDetail, strings.quickReplies, strings.showProviderIcons, "chat", "provider")) {
+                val ctx = LocalContext.current
+                LaunchedEffect(ctx) { UiPreferences.init(ctx) }
+                val showProviderIcons by UiPreferences.showProviderIcons.collectAsState()
                 SettingsSection(strings.chatAndDisplay) {
                     SettingsRow(strings.activityDetail, activityDetail.label)
                     SettingsButton(strings.changeActivityDetail) { choosingActivity = true }
                     SettingsButton(strings.quickReplies) { editingQuickReplies = true }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = strings.showProviderIcons,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = showProviderIcons,
+                            onCheckedChange = { UiPreferences.setShowProviderIcons(ctx, it) },
+                        )
+                    }
                 }
             }
 

@@ -8,8 +8,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -230,6 +232,7 @@ private val FOLDER_HEADER = 42.dp
  * Pressed, the content shrinks to 96% and dims to 77%; the background never
  * changes.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeRow(
     chat: Chat,
@@ -238,14 +241,29 @@ internal fun HomeRow(
     face: MausState,
     waiting: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    showProviderIcon: Boolean = false,
+    threadsExpanded: Boolean = false,
+    onToggleThreads: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val turn by animateFloatAsState(
+        targetValue = if (threadsExpanded) 90f else 0f,
+        animationSpec = tween(160),
+        label = "thread-chevron",
+    )
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.pressable(onClick = onClick, press = Press.ROW)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(ROW_HEIGHT)
-            .pressable(onClick = onClick, press = Press.ROW)
-            .padding(start = 19.dp, end = 21.dp),
+            .then(clickModifier)
+            .padding(start = 19.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChatAvatar(chat = chat, size = ROW_AVATAR, state = face, animated = false)
@@ -258,8 +276,16 @@ internal fun HomeRow(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (showProviderIcon && chat is Chat.BotChat) {
+                    Spacer(Modifier.width(6.dp))
+                    ProviderBadge(
+                        provider = "${chat.bot.modelSelection.instanceId} ${chat.bot.modelSelection.model}",
+                        size = 15.dp,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
                 if (time.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -271,8 +297,14 @@ internal fun HomeRow(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val subtitle = when {
+                    waiting -> strings.waitingOnYou
+                    preview.isNotEmpty() -> preview
+                    chat is Chat.RoomChat -> strings.noMessagesYet
+                    else -> " "
+                }
                 Text(
-                    text = if (waiting) "Waiting on you" else preview.ifEmpty { " " },
+                    text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (waiting) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -297,6 +329,22 @@ internal fun HomeRow(
                         )
                     }
                 }
+            }
+        }
+        if (onToggleThreads != null) {
+            TouchTarget(
+                onClick = onToggleThreads,
+                size = 32.dp,
+                contentDescription = strings.showThreads,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = turn },
+                )
             }
         }
     }

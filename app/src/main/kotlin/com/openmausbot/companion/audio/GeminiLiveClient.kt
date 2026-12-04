@@ -92,6 +92,7 @@ internal class GeminiLiveClient(
                 val setup = buildJsonObject {
                     putJsonObject("setup") {
                         put("model", model)
+                        putJsonObject("sessionResumption") {}
                     }
                 }
                 webSocket.send(setup.toString())
