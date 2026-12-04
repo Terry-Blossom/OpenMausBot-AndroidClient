@@ -174,29 +174,32 @@ internal fun MausAvatar(
             .semantics { },
     ) {
         if (isSteelCursor) {
+            // `maus_cursor_steel.webp` already includes the rendered face/eyes;
+            // drawing Canvas eyes on top caused a double-face artifact.
             Image(
                 painter = painterResource(R.drawable.maus_cursor_steel),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(size),
             )
-        }
-        Canvas(modifier = Modifier.size(size)) {
-            val now = clock.nanos.longValue
-            val live = moving
-            engine.setState(state, now)
-            if (live) engine.advance(now) else engine.rest()
-            drawMaus(
-                engine = engine,
-                geometry = geometry,
-                body = body,
-                specular = specular,
-                drawBodyFill = !isSteelCursor,
-                faceColor = facePaintColor,
-                bodyId = resolvedBodyId,
-                live = live,
-                nowNanos = now,
-            )
+        } else {
+            Canvas(modifier = Modifier.size(size)) {
+                val now = clock.nanos.longValue
+                val live = moving
+                engine.setState(state, now)
+                if (live) engine.advance(now) else engine.rest()
+                drawMaus(
+                    engine = engine,
+                    geometry = geometry,
+                    body = body,
+                    specular = specular,
+                    drawBodyFill = true,
+                    faceColor = facePaintColor,
+                    bodyId = resolvedBodyId,
+                    live = live,
+                    nowNanos = now,
+                )
+            }
         }
     }
 }

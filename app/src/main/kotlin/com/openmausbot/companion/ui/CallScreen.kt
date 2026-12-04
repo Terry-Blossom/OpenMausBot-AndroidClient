@@ -1,7 +1,9 @@
 package com.openmausbot.companion.ui
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -90,7 +92,8 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
     val announcedRequests = remember { mutableSetOf<String>() }
     var started by remember { mutableStateOf(false) }
     var sayGeneration by remember { mutableStateOf(0) }
-    var speakerOn by remember { mutableStateOf(true) }
+    var speakerOn by remember { mutableStateOf(false) }
+    var callEnded by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableStateOf(0) }
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
     var liveCallId by remember { mutableStateOf<String?>(null) }
@@ -102,29 +105,56 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
+    fun applyAudioRoute(useSpeaker: Boolean) {
+        val am = audioManager ?: return
+        runCatching {
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val targetType = if (useSpeaker) {
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } else {
+                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }
+                val device = am.availableCommunicationDevices.firstOrNull { it.type == targetType }
+                if (device != null) {
+                    am.setCommunicationDevice(device)
+                } else if (!useSpeaker) {
+                    am.clearCommunicationDevice()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = useSpeaker
+            }
+        }
+    }
+
+    LaunchedEffect(callEnded) {
+        while (!callEnded) {
             delay(1_000L)
             elapsedSeconds += 1
         }
     }
 
-    DisposableEffect(current.id, phase) {
+    LaunchedEffect(speakerOn) {
+        applyAudioRoute(speakerOn)
+    }
+
+    DisposableEffect(current.id) {
         val prevMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
         @Suppress("DEPRECATION")
         val prevSpeaker = audioManager?.isSpeakerphoneOn ?: false
-        runCatching {
-            audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
-            @Suppress("DEPRECATION")
-            audioManager?.isSpeakerphoneOn = speakerOn
-        }
+        applyAudioRoute(speakerOn)
         CallForegroundService.start(context, current.name)
         onDispose {
             CallForegroundService.stop(context)
             runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    audioManager?.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager?.isSpeakerphoneOn = prevSpeaker
+                }
                 audioManager?.mode = prevMode
-                @Suppress("DEPRECATION")
-                audioManager?.isSpeakerphoneOn = prevSpeaker
             }
         }
     }
@@ -217,7 +247,15 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                     onEnded = { reason ->
                         liveActive = false
                         liveClient = null
-                        if (reason != "ended") note = reason
+                        callEnded = true
+                        if (reason != "ended") {
+                            note = when (reason) {
+                                "connection_lost" -> "通話の接続が切れました。"
+                                "relay_unavailable" -> "サーバーとの接続が途切れました。"
+                                "missing_session" -> "音声通話セッションを開始できませんでした。"
+                                else -> "通話が終了しました。"
+                            }
+                        }
                     },
                 )
                 liveClient = client
@@ -269,17 +307,35 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
 
     LaunchedEffect(microphoneError) { microphoneError?.let { note = it } }
 
-    fun hangUp() {
+    fun endCallResources() {
+        if (callEnded && liveClient == null && liveCallId == null) return
+        callEnded = true
         sayGeneration += 1
         microphone.stop()
         speaker.stop()
+        liveActive = false
         liveClient?.close()
         liveClient = null
-        liveCallId?.let { id ->
-            liveCallId = null
-            scope.launch { session.endLiveCall(id) }
+        CallForegroundService.stop(context)
+        val idToEnd = liveCallId
+        liveCallId = null
+        if (idToEnd != null) {
+            // Must outlive the composable scope which is cancelled on dismiss!
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                session.endLiveCall(idToEnd)
+            }
         }
+    }
+
+    fun hangUp() {
+        endCallResources()
         onDismiss()
+    }
+
+    LaunchedEffect(Unit) {
+        CallForegroundService.endCallRequests.collect {
+            hangUp()
+        }
     }
 
     fun interrupt() {
@@ -297,10 +353,7 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
 
     DisposableEffect(Unit) {
         onDispose {
-            microphone.stop()
-            speaker.stop()
-            liveClient?.close()
-            liveCallId?.let { id -> scope.launch { session.endLiveCall(id) } }
+            endCallResources()
         }
     }
 
@@ -396,11 +449,10 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                     TouchTarget(
                         onClick = {
                             speakerOn = !speakerOn
-                            @Suppress("DEPRECATION")
-                            audioManager?.isSpeakerphoneOn = speakerOn
+                            applyAudioRoute(speakerOn)
                         },
                         size = 68.dp,
-                        contentDescription = if (speakerOn) "Speaker on" else "Speaker off",
+                        contentDescription = if (speakerOn) "Speaker on" else "Earpiece",
                     ) {
                         Box(
                             modifier = Modifier

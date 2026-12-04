@@ -98,6 +98,7 @@ import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.chat
 import com.openmausbot.companion.core.chatSummaries
 import com.openmausbot.companion.core.forTask
+import com.openmausbot.companion.storage.AppLanguage
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -799,10 +800,11 @@ fun RosterScreen(navigator: CompanionNavigator) {
     }
 
     deletingBot?.let { bot ->
+        val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value == AppLanguage.JA
         AlertDialog(
             onDismissRequest = { deletingBot = null },
             title = { Text(strings.delete) },
-            text = { Text("「${bot.name}」を削除しますか？") },
+            text = { Text(if (isJa) "「${bot.name}」を削除しますか？" else "Delete \"${bot.name}\"?") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -821,6 +823,22 @@ fun RosterScreen(navigator: CompanionNavigator) {
         AgentProfileSheet(
             bot = state.bot(bot.id) ?: bot,
             onDismiss = { inspectingBot = null },
+            onOpenOverview = { id ->
+                inspectingBot = null
+                navigator.push(Destination.Overview(id))
+            },
+            onOpenComputer = { id ->
+                inspectingBot = null
+                navigator.push(Destination.Computer(id))
+            },
+            onOpenConnectedApps = {
+                inspectingBot = null
+                navigator.push(Destination.ConnectedApps)
+            },
+            onOpenRoutines = {
+                inspectingBot = null
+                navigator.push(Destination.Routines)
+            },
             onSelectThread = { target ->
                 inspectingBot = null
                 navigator.open(Chat.BotChat(target))
@@ -911,6 +929,7 @@ private fun PinnedBotTile(
                 bot = bot,
                 size = 56.dp,
                 state = face,
+                animated = false,
                 modifier = Modifier.align(Alignment.Center),
             )
             if (chief) {
@@ -1095,7 +1114,10 @@ private fun HomeBottomBar(
                     }
                 }
             } else {
-                val placeholder = chiefBot?.let { "${it.name}にメッセージ" } ?: "メッセージ"
+                val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value == AppLanguage.JA
+                val placeholder = chiefBot?.let {
+                    if (isJa) "${it.name}にメッセージ" else "Message ${it.name}"
+                } ?: if (isJa) "メッセージ" else "Message"
                 Box(modifier = Modifier.weight(1f)) {
                     if (quickDraft.isEmpty()) {
                         Text(

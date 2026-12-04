@@ -74,14 +74,16 @@ internal class GeminiLiveClient(
     private var speaking = false
     private var speakingSinceMs: Long? = null
     private val startedAtMs = System.currentTimeMillis()
+    private val stateLock = Any()
+    private val audioLock = Any()
     private val waitingDelegations = mutableMapOf<String, Pair<String, String>>() // delegationId -> (callId, name)
 
     fun start() {
-        val wsUrl = liveSession.ws_url
+        val wsUrl = liveSession.ws_url?.trim()
         val token = liveSession.token
         val model = liveSession.model
-        if (wsUrl.isNullOrBlank() || token.isNullOrBlank() || model.isNullOrBlank()) {
-            onEnded("missing_session")
+        if (wsUrl.isNullOrBlank() || !wsUrl.startsWith("wss://") || token.isNullOrBlank() || model.isNullOrBlank()) {
+            dispatchEnded("missing_session")
             return
         }
         val encoded = URLEncoder.encode(token, "UTF-8")
@@ -108,19 +110,42 @@ internal class GeminiLiveClient(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (closed.compareAndSet(false, true)) {
+                    ready.set(false)
+                    micJob?.cancel()
+                    pollJob?.cancel()
                     cleanupAudio()
-                    onNotice(t.message ?: "Live connection failed.")
-                    onEnded("connection_lost")
+                    shutdownHttp()
+                    // Never expose raw URL/token in error notices.
+                    val safeMsg = t.message?.takeIf { !it.contains("access_token") } ?: "Live connection failed."
+                    dispatchNotice(safeMsg)
+                    dispatchEnded("connection_lost")
                 }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (closed.compareAndSet(false, true)) {
+                    ready.set(false)
+                    micJob?.cancel()
+                    pollJob?.cancel()
                     cleanupAudio()
-                    onEnded("connection_lost")
+                    shutdownHttp()
+                    dispatchEnded("connection_lost")
                 }
             }
         })
+    }
+
+    private fun dispatchNotice(msg: String) {
+        CoroutineScope(Dispatchers.Main.immediate).launch { onNotice(msg) }
+    }
+
+    private fun dispatchEnded(reason: String) {
+        CoroutineScope(Dispatchers.Main.immediate).launch { onEnded(reason) }
+    }
+
+    private fun shutdownHttp() {
+        runCatching { httpClient.dispatcher.executorService.shutdown() }
+        runCatching { httpClient.connectionPool.evictAll() }
     }
 
     fun setMuted(mute: Boolean) {
@@ -142,6 +167,7 @@ internal class GeminiLiveClient(
         socket?.close(1000, "hangup")
         socket = null
         cleanupAudio()
+        shutdownHttp()
         scope.cancel()
     }
 
@@ -299,8 +325,15 @@ internal class GeminiLiveClient(
         micJob = scope.launch {
             val buf = ByteArray(MIC_CHUNK_BYTES)
             while (isActive && !closed.get()) {
-                val read = record.read(buf, 0, buf.size)
-                if (read > 0 && ready.get() && !muted.get()) {
+                if (muted.get()) {
+                    delay(120L)
+                    continue
+                }
+                val read = synchronized(audioLock) {
+                    val rec = audioRecord ?: return@synchronized -1
+                    runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(-1)
+                }
+                if (read > 0 && ready.get() && !muted.get() && !closed.get()) {
                     val b64 = Base64.encodeToString(buf, 0, read, Base64.NO_WRAP)
                     sendJson(buildJsonObject {
                         putJsonObject("realtimeInput") {
@@ -317,30 +350,36 @@ internal class GeminiLiveClient(
 
     private fun playPcmBase64(b64: String) {
         val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: return
-        audioTrack?.let { track ->
-            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                track.write(bytes, 0, bytes.size)
+        synchronized(audioLock) {
+            audioTrack?.let { track ->
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    runCatching { track.write(bytes, 0, bytes.size) }
+                }
             }
         }
     }
 
     private fun flushAudioTrack() {
-        audioTrack?.let { track ->
-            runCatching {
-                track.pause()
-                track.flush()
-                track.play()
+        synchronized(audioLock) {
+            audioTrack?.let { track ->
+                runCatching {
+                    track.pause()
+                    track.flush()
+                    track.play()
+                }
             }
         }
     }
 
     private fun cleanupAudio() {
-        runCatching { audioRecord?.stop() }
-        runCatching { audioRecord?.release() }
-        audioRecord = null
-        runCatching { audioTrack?.stop() }
-        runCatching { audioTrack?.release() }
-        audioTrack = null
+        synchronized(audioLock) {
+            runCatching { audioRecord?.stop() }
+            runCatching { audioRecord?.release() }
+            audioRecord = null
+            runCatching { audioTrack?.stop() }
+            runCatching { audioTrack?.release() }
+            audioTrack = null
+        }
     }
 
     private fun sendJson(obj: JsonObject) {

@@ -16,6 +16,9 @@ import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.openmausbot.companion.MainActivity
 import com.openmausbot.companion.R
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /**
  * Foreground service with `microphone` type and [NotificationCompat.CallStyle]
@@ -25,6 +28,7 @@ import com.openmausbot.companion.R
 class CallForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_END_CALL) {
+            _endCallRequests.tryEmit(Unit)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -118,6 +122,8 @@ class CallForegroundService : Service() {
         private const val NOTIFICATION_ID = 4102
         private const val EXTRA_BOT_NAME = "botName"
         private const val ACTION_END_CALL = "com.openmausbot.companion.ACTION_END_CALL"
+        private val _endCallRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val endCallRequests: SharedFlow<Unit> = _endCallRequests.asSharedFlow()
 
         fun start(context: Context, botName: String) {
             val hasMic = ContextCompat.checkSelfPermission(

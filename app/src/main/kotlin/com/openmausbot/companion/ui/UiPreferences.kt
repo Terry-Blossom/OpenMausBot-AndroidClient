@@ -2,21 +2,19 @@ package com.openmausbot.companion.ui
 
 import android.content.Context
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.openmausbot.companion.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,7 +47,7 @@ internal object UiPreferences {
 }
 
 /**
- * Compact AI provider glyph shown beside a bot's name (toggleable in Settings).
+ * Exact PC provider SVG icon shown beside a bot's name or model selector.
  */
 @Composable
 internal fun ProviderBadge(
@@ -58,62 +56,46 @@ internal fun ProviderBadge(
     modifier: Modifier = Modifier,
 ) {
     val key = provider?.trim()?.lowercase().orEmpty()
-    val tint = when {
-        "anthropic" in key || "claude" in key -> Color(0xFFD97757)
-        "gemini" in key || "google" in key -> Color(0xFF4285F4)
-        "openai" in key || "codex" in key -> Color(0xFF10A37F)
-        "antigravity" in key -> Color(0xFF6B7280)
-        "xai" in key || "grok" in key -> MaterialTheme.colorScheme.onSurfaceVariant
-        "opencode" in key -> Color(0xFF8B5CF6)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    val monoTint = MaterialTheme.colorScheme.onSurfaceVariant
+    val drawableAndTint: Pair<Int, Color>? = when {
+        "antigravity" in key -> R.drawable.ic_provider_antigravity to monoTint
+        "anthropic" in key || "claude" in key -> R.drawable.ic_provider_claude to Color(0xFFD97757)
+        "openai" in key || "codex" in key || "gpt" in key -> R.drawable.ic_provider_openai to monoTint
+        "xai" in key || "grok" in key -> R.drawable.ic_provider_grok to monoTint
+        "opencode" in key -> R.drawable.ic_provider_opencode to monoTint
+        "cursor" in key -> R.drawable.ic_provider_cursor to monoTint
+        else -> null
     }
-    Box(
-        modifier = modifier
-            .size(size)
-            .background(tint.copy(alpha = 0.12f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(size * 0.68f)) {
+    if (drawableAndTint != null) {
+        Icon(
+            painter = painterResource(drawableAndTint.first),
+            contentDescription = null,
+            tint = drawableAndTint.second,
+            modifier = modifier.size(size),
+        )
+    } else if ("gemini" in key || "google" in key) {
+        Canvas(modifier = modifier.size(size)) {
             val w = this.size.width
             val h = this.size.height
             val cx = w / 2f
             val cy = h / 2f
-            when {
-                "antigravity" in key -> {
-                    // Arch 'A' silhouette matching PC Antigravity icon
-                    val p = Path().apply {
-                        moveTo(w * 0.15f, h * 0.85f)
-                        quadraticTo(cx, h * 0.02f, w * 0.85f, h * 0.85f)
-                    }
-                    drawPath(p, color = tint, style = Stroke(width = (w * 0.16f).coerceAtLeast(1.4f), cap = StrokeCap.Round))
-                }
-                "gemini" in key || "google" in key -> {
-                    // 4-point Gemini sparkle
-                    val p = Path().apply {
-                        moveTo(cx, h * 0.05f)
-                        quadraticTo(cx, cy, w * 0.95f, cy)
-                        quadraticTo(cx, cy, cx, h * 0.95f)
-                        quadraticTo(cx, cy, w * 0.05f, cy)
-                        quadraticTo(cx, cy, cx, h * 0.05f)
-                        close()
-                    }
-                    drawPath(p, color = tint)
-                }
-                "anthropic" in key || "claude" in key -> {
-                    // Sunburst / starburst
-                    val stroke = Stroke(width = (w * 0.13f).coerceAtLeast(1.2f), cap = StrokeCap.Round)
-                    drawLine(tint, Offset(cx, h * 0.10f), Offset(cx, h * 0.90f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * 0.10f, cy), Offset(w * 0.90f, cy), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.78f, h * 0.78f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * 0.78f, h * 0.22f), Offset(w * 0.22f, h * 0.78f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                }
-                else -> {
-                    // Clean hexagonal / circle node
-                    drawCircle(color = tint, radius = w * 0.34f, center = Offset(cx, cy), style = Stroke(width = (w * 0.14f).coerceAtLeast(1.2f)))
-                    drawCircle(color = tint, radius = w * 0.13f, center = Offset(cx, cy))
-                }
+            val p = Path().apply {
+                moveTo(cx, h * 0.04f)
+                quadraticTo(cx, cy, w * 0.96f, cy)
+                quadraticTo(cx, cy, cx, h * 0.96f)
+                quadraticTo(cx, cy, w * 0.04f, cy)
+                quadraticTo(cx, cy, cx, h * 0.04f)
+                close()
             }
+            drawPath(p, color = Color(0xFF4285F4))
         }
+    } else {
+        Icon(
+            painter = painterResource(R.drawable.ic_provider_antigravity),
+            contentDescription = null,
+            tint = monoTint.copy(alpha = 0.7f),
+            modifier = modifier.size(size),
+        )
     }
 }
 

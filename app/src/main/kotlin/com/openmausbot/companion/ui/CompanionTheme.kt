@@ -11,7 +11,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
+import com.openmausbot.companion.R
 
 /*
  * The palette: neutral greys with white (dark) or black (light) as the only
@@ -217,8 +221,15 @@ object AppColors {
  * `notifications.NotificationText`, which anchors each notification paragraph
  * that would otherwise take the shade's base direction.
  */
+private val GeistFontFamily = FontFamily(
+    Font(R.font.geist_regular, FontWeight.Normal),
+    Font(R.font.geist_medium, FontWeight.Medium),
+    Font(R.font.geist_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_bold, FontWeight.Bold),
+)
+
 private fun TextStyle.readingFromContent(): TextStyle =
-    copy(textDirection = TextDirection.ContentOrLtr)
+    copy(fontFamily = GeistFontFamily, textDirection = TextDirection.ContentOrLtr)
 
 private val ContentDirectedTypography: Typography = Typography().run {
     copy(

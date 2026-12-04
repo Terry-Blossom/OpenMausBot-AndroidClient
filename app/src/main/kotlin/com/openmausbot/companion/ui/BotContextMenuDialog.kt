@@ -14,10 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -71,7 +73,7 @@ internal fun BotContextMenuDialog(
                     onClick = onTogglePin,
                 )
                 ContextMenuRow(
-                    icon = Icons.AutoMirrored.Filled.List,
+                    icon = Icons.AutoMirrored.Filled.Send,
                     label = strings.moveToDepartment,
                     trailingChevron = true,
                     onClick = onMoveToDepartment,
@@ -88,7 +90,7 @@ internal fun BotContextMenuDialog(
                 )
 
                 ContextMenuRow(
-                    icon = Icons.Filled.Create,
+                    icon = Icons.Filled.Add,
                     label = strings.newThread,
                     onClick = onNewThread,
                 )
@@ -109,7 +111,7 @@ internal fun BotContextMenuDialog(
                     onClick = onRename,
                 )
                 ContextMenuRow(
-                    icon = Icons.Filled.Add,
+                    icon = Icons.Filled.Info,
                     label = strings.copyConversationId,
                     onClick = onCopyId,
                 )
@@ -126,7 +128,7 @@ internal fun BotContextMenuDialog(
                 )
 
                 ContextMenuRow(
-                    icon = Icons.AutoMirrored.Filled.List,
+                    icon = Icons.Filled.Lock,
                     label = strings.archive,
                     onClick = onArchive,
                 )

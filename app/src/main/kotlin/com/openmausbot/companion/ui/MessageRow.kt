@@ -1380,8 +1380,16 @@ fun StreamingBubble(text: String?, reasoning: String?) {
  * [WorkingDots].
  */
 @Composable
-fun WorkingBubble(name: String, color: String) {
+fun WorkingBubble(
+    name: String,
+    color: String,
+    chat: Chat? = null,
+    activity: String? = null,
+    waitingOnTeammate: Boolean = false,
+) {
     val clock = remember { MausFrameClock() }
+    val language by LocalCompanion.current.chatPreferences.language.collectAsState()
+    val isJa = language == com.openmausbot.companion.storage.AppLanguage.JA
     // Android says "reduce motion" through the animator duration scale; read it
     // the way MausAvatar does, so turning it off mid-turn stops the shimmer on
     // the next frame. Still, the label simply sits at full strength.
@@ -1396,7 +1404,9 @@ fun WorkingBubble(name: String, color: String) {
             }
     }
 
-    val label = LiveTail.workingLabel(name)
+    val label = remember(activity, waitingOnTeammate, isJa) {
+        pcActivityLabel(activity = activity, waitingOnTeammate = waitingOnTeammate, isJa = isJa)
+    }
     val bright = MaterialTheme.colorScheme.onSurface
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     // The reference's live line: the bot's face, then a line of status whose
@@ -1406,13 +1416,17 @@ fun WorkingBubble(name: String, color: String) {
             .fillMaxWidth()
             .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = label
+                contentDescription = LiveTail.workingLabel(name)
                 liveRegion = LiveRegionMode.Polite
             },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MausAvatar(color = color, size = 30.dp, state = MausState.WORKING)
+        if (chat != null) {
+            ChatAvatar(chat = chat, size = 30.dp, state = MausState.WORKING)
+        } else {
+            MausAvatar(color = color, size = 30.dp, state = MausState.WORKING)
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
@@ -1438,6 +1452,29 @@ fun WorkingBubble(name: String, color: String) {
                     )
                 },
         )
+    }
+}
+
+private fun pcActivityLabel(activity: String?, waitingOnTeammate: Boolean, isJa: Boolean): String {
+    if (waitingOnTeammate) return if (isJa) "チームメイトが作業中" else "Teammates working"
+    val raw = activity?.trim().orEmpty()
+    if (raw.isEmpty()) return if (isJa) "じっくり考え中" else "Thinking it through"
+    val lower = raw.lowercase()
+    return when {
+        "think" in lower || "reason" in lower || "mull" in lower -> if (isJa) "じっくり考え中" else "Thinking it through"
+        "bash" in lower || "shell" in lower || "command" in lower || "exec" in lower || "terminal" in lower ->
+            if (isJa) "コマンドを実行中" else "Running a command"
+        "read" in lower || "view" in lower -> if (isJa) "ファイルを読み中" else "Reading files"
+        "write" in lower || "create_file" in lower -> if (isJa) "ファイルを書き込み中" else "Writing files"
+        "edit" in lower || "patch" in lower || "replace" in lower -> if (isJa) "ファイルを編集中" else "Editing files"
+        "web_search" in lower || "websearch" in lower || "search_web" in lower -> if (isJa) "ウェブを検索中" else "Searching the web"
+        "browser" in lower || "fetch" in lower || "url" in lower -> if (isJa) "ページを読み中" else "Reading a page"
+        "grep" in lower || "glob" in lower || "find" in lower || "search" in lower -> if (isJa) "調べ物中" else "Digging in"
+        "screen" in lower || "click" in lower || "computer" in lower -> if (isJa) "画面を操作中" else "Working on screen"
+        "summar" in lower || "compact" in lower -> if (isJa) "以前のメッセージを要約中…" else "Summarizing earlier messages…"
+        "type" in lower || "typing" in lower || "reply" in lower -> if (isJa) "入力中…" else "Typing…"
+        "work" in lower || "run" in lower -> if (isJa) "作業中" else "Working"
+        else -> raw
     }
 }
 

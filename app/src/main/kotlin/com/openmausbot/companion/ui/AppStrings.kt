@@ -188,7 +188,7 @@ data class AppStrings(
                 newConversation = "新しい会話",
                 thisConversation = "この会話",
                 searchInConversation = "会話内を検索",
-                startFresh = "Start fresh",
+                startFresh = "新しい会話でやり直す",
                 makeMainThread = "メインのスレッドにする",
                 usageLabel = "使用量",
                 activityLabel = "アクティビティ",

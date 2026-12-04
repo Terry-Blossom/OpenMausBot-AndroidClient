@@ -44,23 +44,30 @@ class ChatPreferences(
     )
     val activityDetail: StateFlow<ActivityDetail> = _activityDetail.asStateFlow()
 
-    private val _quickReplies = MutableStateFlow(QuickReply.decode(prefs.getString(QUICK_REPLIES, "").orEmpty()))
-    val quickReplies: StateFlow<List<QuickReply>> = _quickReplies.asStateFlow()
-
     private val _language = MutableStateFlow(AppLanguage.fromCode(prefs.getString(LANGUAGE, null)))
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
+    private val _quickReplies = MutableStateFlow(loadQuickReplies(_language.value))
+    val quickReplies: StateFlow<List<QuickReply>> = _quickReplies.asStateFlow()
+
+    private fun loadQuickReplies(lang: AppLanguage): List<QuickReply> {
+        val raw = prefs.getString(quickRepliesKey(lang), null)
+        if (raw != null) return QuickReply.decode(raw)
+        val legacy = prefs.getString(QUICK_REPLIES, null)
+        if (legacy != null && lang == AppLanguage.EN) return QuickReply.decode(legacy)
+        return defaultQuickReplies(lang)
+    }
+
     fun setLanguage(lang: AppLanguage) {
         if (_language.value == lang && prefs.contains(LANGUAGE)) return
-        prefs.edit().putString(LANGUAGE, lang.code).commit()
+        prefs.edit().putString(LANGUAGE, lang.code).apply()
         _language.value = lang
+        _quickReplies.value = loadQuickReplies(lang)
     }
 
     fun setActivityDetail(detail: ActivityDetail) {
         if (_activityDetail.value == detail && prefs.contains(ACTIVITY_DETAIL)) return
-        // The value is small and changed only from Settings. Commit makes a
-        // selection durable before a process recreation can observe it.
-        prefs.edit().putString(ACTIVITY_DETAIL, detail.wireValue).commit()
+        prefs.edit().putString(ACTIVITY_DETAIL, detail.wireValue).apply()
         _activityDetail.value = detail
     }
 
@@ -68,13 +75,19 @@ class ChatPreferences(
         // An encoded empty list is meaningful: it hides the chip row. Do not
         // turn it into an absent key, which QuickReply.decode correctly treats
         // as a first-run default.
+        val lang = _language.value
+        val key = quickRepliesKey(lang)
         val encoded = QuickReply.encode(replies)
-        if (_quickReplies.value == replies && prefs.getString(QUICK_REPLIES, null) == encoded) return
-        prefs.edit().putString(QUICK_REPLIES, encoded).commit()
+        if (_quickReplies.value == replies && prefs.getString(key, null) == encoded) return
+        val editor = prefs.edit().putString(key, encoded)
+        if (lang == AppLanguage.EN) {
+            editor.putString(QUICK_REPLIES, encoded)
+        }
+        editor.apply()
         _quickReplies.value = replies
     }
 
-    fun resetQuickReplies() = setQuickReplies(QuickReply.DEFAULTS)
+    fun resetQuickReplies() = setQuickReplies(defaultQuickReplies(_language.value))
 
     fun lastShareDestination(connectionId: String): String? =
         prefs.getString(destinationKey(connectionId), null)?.takeIf(String::isNotBlank)
@@ -82,7 +95,7 @@ class ChatPreferences(
     fun setLastShareDestination(connectionId: String, destinationId: String) {
         val key = destinationKey(connectionId)
         if (prefs.getString(key, null) == destinationId) return
-        prefs.edit().putString(key, destinationId).commit()
+        prefs.edit().putString(key, destinationId).apply()
     }
 
     /** Only a generic roster tap restores this preference; explicit links keep their target. */
@@ -96,7 +109,7 @@ class ChatPreferences(
         if (chat !is Chat.BotChat || connectionId == null) return
         val key = threadKey(connectionId, chat.id)
         if (prefs.getString(key, null) != chat.threadId) {
-            prefs.edit().putString(key, chat.threadId).commit()
+            prefs.edit().putString(key, chat.threadId).apply()
         }
     }
 
@@ -106,6 +119,20 @@ class ChatPreferences(
         private const val ACTIVITY_DETAIL = "companion.prefs.activityDetail"
         private const val QUICK_REPLIES = "companion.prefs.quickReplies"
         private const val LANGUAGE = "companion.prefs.language"
+
+        val JAPANESE_DEFAULT_QUICK_REPLIES: List<QuickReply> = listOf(
+            QuickReply("default.ja.continue", "続けて", "続けてください", "next"),
+            QuickReply("default.ja.summary", "要約して", "ここまでの内容を要約してください", "explain"),
+            QuickReply("default.ja.diff", "差分を表示", "最新の git diff を表示してください", "diff"),
+            QuickReply("default.ja.tests", "テスト実行", "自動テストを実行してください", "tests"),
+        )
+
+        fun defaultQuickReplies(lang: AppLanguage): List<QuickReply> = when (lang) {
+            AppLanguage.JA -> JAPANESE_DEFAULT_QUICK_REPLIES
+            AppLanguage.EN -> QuickReply.DEFAULTS
+        }
+
+        private fun quickRepliesKey(lang: AppLanguage): String = "$QUICK_REPLIES.${lang.code}"
 
         private fun threadKey(connectionId: String, botId: String): String =
             "thread.last-opened.${connectionId.length}:$connectionId$botId"

@@ -152,7 +152,7 @@ fun SettingsScreen(
             if (connection != null && matches(strings.atAGlance, strings.devices, strings.notifications, strings.language, "language", "日本語", "english")) {
                 SettingsSection(strings.atAGlance) {
                     SettingsRow(strings.devices, strings.pairedCount(connections.size))
-                    SettingsRow(strings.notifications, NotificationPermissionController.statusText(notifications))
+                    SettingsRow(strings.notifications, localizedNotificationStatus(notifications, language))
                     LanguageSelectorRow(
                         label = strings.language,
                         selected = language,
@@ -168,9 +168,11 @@ fun SettingsScreen(
                     val address = SettingsPolicy.addressText(bound)
                     SettingsRow(strings.name, bound.name)
                     AddressRow(
+                        label = strings.address,
                         address = address,
                         expanded = showingFullAddress,
                         copied = addressCopied,
+                        isJa = language == AppLanguage.JA,
                         onToggle = { showingFullAddress = !showingFullAddress },
                         onCopy = {
                             scope.launch {
@@ -193,7 +195,7 @@ fun SettingsScreen(
                 } else if (onConnect != null) {
                     SettingsButton(strings.connectComputer, onClick = onConnect)
                 }
-                SettingsRow(strings.connection, SettingsPolicy.statusText(status))
+                SettingsRow(strings.connection, localizedConnectionStatus(status, language))
                 if (bound != null) {
                     SettingsButton(strings.connectAnotherComputer) {
                         haptics.play(TactileAction.CONNECT_ANOTHER_COMPUTER)
@@ -207,11 +209,14 @@ fun SettingsScreen(
             if (otherComputers.isNotEmpty() && matches(strings.otherComputers, "switch", "remove")) {
                 SettingsSection(strings.otherComputers) {
                     otherComputers.forEach { computer ->
-                        SettingsButton("Use ${computer.name}") {
+                        SettingsButton(if (language == AppLanguage.JA) "${computer.name} に切り替え" else "Use ${computer.name}") {
                             haptics.play(TactileAction.SWITCH_COMPUTER)
                             session.switchComputer(computer.id)
                         }
-                        SettingsButton("Remove ${computer.name}", destructive = true) {
+                        SettingsButton(
+                            if (language == AppLanguage.JA) "${computer.name} を削除" else "Remove ${computer.name}",
+                            destructive = true,
+                        ) {
                             pendingComputerRemoval = computer
                         }
                     }
@@ -220,7 +225,7 @@ fun SettingsScreen(
 
             if (connection != null && matches(strings.troubleshooting, strings.tryReconnecting, "reconnect")) {
                 SettingsSection(strings.troubleshooting) {
-                    Footnote(troubleshootingText(status))
+                    Footnote(troubleshootingText(status, language))
                     SettingsButton(
                         text = strings.tryReconnecting,
                         enabled = !reconnecting,
@@ -247,12 +252,12 @@ fun SettingsScreen(
             if (matches(strings.notifications, "notification")) {
                 SettingsSection(strings.notifications) {
                     SettingsRow(
-                        strings.connection,
-                        NotificationPermissionController.statusText(notifications),
+                        if (language == AppLanguage.JA) "状態" else "Status",
+                        localizedNotificationStatus(notifications, language),
                     )
                     if (NotificationPermissionController.buttonEnabled(notifications)) {
                         SettingsButton(
-                            text = NotificationPermissionController.buttonText(notifications),
+                            text = localizedNotificationButton(notifications, language),
                             onClick = environment.notifications::act,
                         )
                     }
@@ -262,7 +267,10 @@ fun SettingsScreen(
             if (matches(strings.backgroundConnection, strings.alwaysOn, "background")) {
                 SettingsSection(strings.backgroundConnection) {
                     val alwaysOnEnabled by environment.alwaysOnEnabled.collectAsState()
-                    SettingsRow(strings.connection, if (alwaysOnEnabled) strings.alwaysOn else strings.onlyWhileOpen)
+                    SettingsRow(
+                        if (language == AppLanguage.JA) "状態" else "Status",
+                        if (alwaysOnEnabled) strings.alwaysOn else strings.onlyWhileOpen,
+                    )
                     SettingsButton(
                         text = if (alwaysOnEnabled) strings.turnOff else strings.turnOn,
                         onClick = environment.onToggleAlwaysOn,
@@ -275,7 +283,7 @@ fun SettingsScreen(
                 LaunchedEffect(ctx) { UiPreferences.init(ctx) }
                 val showProviderIcons by UiPreferences.showProviderIcons.collectAsState()
                 SettingsSection(strings.chatAndDisplay) {
-                    SettingsRow(strings.activityDetail, activityDetail.label)
+                    SettingsRow(strings.activityDetail, localizedActivityLabel(activityDetail, language))
                     SettingsButton(strings.changeActivityDetail) { choosingActivity = true }
                     SettingsButton(strings.quickReplies) { editingQuickReplies = true }
                     Row(
@@ -302,8 +310,8 @@ fun SettingsScreen(
             // Routine schedules live on the computer this phone is bound to.
             // With no binding there is nothing to schedule against, so the row
             // is absent rather than present and dead.
-            if ((onOpenRoutines != null || onOpenConnectedApps != null || onOpenVoice != null) &&
-                matches(strings.workspace, strings.threadsAndRoutines, strings.connectedApps, strings.voiceAndCall, "apps", "voice", "routines")
+            if ((onOpenRoutines != null || onOpenConnectedApps != null) &&
+                matches(strings.workspace, strings.threadsAndRoutines, strings.connectedApps, "apps", "routines")
             ) {
                 SettingsSection(strings.workspace) {
                     onOpenRoutines?.let { openRoutines ->
@@ -319,14 +327,6 @@ fun SettingsScreen(
                             onClick = openConnectedApps,
                         )
                     }
-                    onOpenVoice?.let { openVoice ->
-                        SettingsButton(
-                            text = strings.voiceAndCall,
-                            icon = R.drawable.ic_phone,
-                            onClick = openVoice,
-                        )
-                    }
-                    Footnote(SettingsPolicy.WORKSPACE_FOOTER)
                 }
             }
 
@@ -336,7 +336,6 @@ fun SettingsScreen(
                         text = if (connections.size > 1) strings.removeComputer else strings.unpairPhone,
                         destructive = true,
                     ) { confirmingUnpair = true }
-                    Footnote(SettingsPolicy.UNPAIR_FOOTER)
                 }
             }
 
@@ -345,7 +344,7 @@ fun SettingsScreen(
                 val versionName = remember(context) {
                     runCatching {
                         context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                    }.getOrNull() ?: "1.5.0"
+                    }.getOrNull() ?: "0.7.0"
                 }
                 SettingsSection(strings.aboutApp) {
                     if (connection == null) {
@@ -356,19 +355,29 @@ fun SettingsScreen(
                         )
                     }
                     SettingsRow("OpenMausBot Android", "$versionName (${context.packageName})")
-                    Footnote(SettingsPolicy.NOT_HERE)
+                    Footnote(
+                        if (language == AppLanguage.JA) {
+                            "モデルや API キー、音声・通話設定、端末のペアリング解除（無効化）はコンピューター側の OpenMausBot で管理します。"
+                        } else {
+                            SettingsPolicy.NOT_HERE
+                        },
+                    )
                 }
             }
         }
     }
 
     if (editingAddress) {
+        val isJa = language == AppLanguage.JA
         AlertDialog(
             onDismissRequest = { editingAddress = false },
-            title = { Text("Edit address") },
+            title = { Text(strings.editAddress) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(SettingsPolicy.EDIT_ADDRESS_MESSAGE, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (isJa) "ペアリング済みのコンピューターの新しいアドレスを入力してください。" else SettingsPolicy.EDIT_ADDRESS_MESSAGE,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     OutlinedTextField(
                         value = addressText,
                         onValueChange = {
@@ -389,33 +398,47 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        // Session re-parses, re-dials and persists; the walk and
-                        // promote semantics stay its job. The form only refuses
-                        // what it can already tell is not an address.
                         if (session.updateAddress(addressText)) {
                             editingAddress = false
                         } else {
-                            addressError = AddressEdit.INVALID
+                            addressError = if (isJa) "有効なアドレスを入力してください。" else AddressEdit.INVALID
                         }
                     },
-                ) { Text("Save") }
+                ) { Text(strings.save) }
             },
             dismissButton = {
-                TextButton(onClick = { editingAddress = false }) { Text("Cancel") }
+                TextButton(onClick = { editingAddress = false }) { Text(strings.cancel) }
             },
         )
     }
 
     if (confirmingUnpair) {
+        val isJa = language == AppLanguage.JA
         AlertDialog(
             onDismissRequest = { confirmingUnpair = false },
-            title = { Text(if (connections.size > 1) "Remove ${connection?.name}?" else SettingsPolicy.UNPAIR_CONFIRM_TITLE) },
+            title = {
+                Text(
+                    if (connections.size > 1) {
+                        if (isJa) "「${connection?.name}」を削除しますか？" else "Remove ${connection?.name}?"
+                    } else {
+                        if (isJa) "この端末のペアリングを解除しますか？" else SettingsPolicy.UNPAIR_CONFIRM_TITLE
+                    },
+                )
+            },
             text = {
                 Text(
                     if (connections.size > 1) {
-                        "This removes the saved connection from this phone only. Another saved computer will stay available."
+                        if (isJa) {
+                            "この端末に保存されている接続情報のみを削除します。他の保存済みコンピューターは引き続き利用できます。"
+                        } else {
+                            "This removes the saved connection from this phone only. Another saved computer will stay available."
+                        }
                     } else {
-                        SettingsPolicy.UNPAIR_CONFIRM_MESSAGE
+                        if (isJa) {
+                            "この端末から接続情報とトークンを削除します。再度利用するにはペアリングが必要です。"
+                        } else {
+                            SettingsPolicy.UNPAIR_CONFIRM_MESSAGE
+                        }
                     },
                 )
             },
@@ -423,40 +446,46 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         confirmingUnpair = false
-                        // Local token and connection only. Revoking the device
-                        // itself is Settings → Phone on the computer (§6).
                         session.signOut()
                     },
                 ) {
-                    // With another computer saved this removes one of them; the
-                    // phone stays paired, so "Unpair" would be the wrong promise.
                     Text(
-                        text = if (connections.size > 1) "Remove" else "Unpair",
+                        text = if (connections.size > 1) {
+                            if (isJa) "削除" else "Remove"
+                        } else {
+                            if (isJa) "解除" else "Unpair"
+                        },
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingUnpair = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmingUnpair = false }) { Text(strings.cancel) }
             },
         )
     }
 
     pendingComputerRemoval?.let { computer ->
+        val isJa = language == AppLanguage.JA
         AlertDialog(
             onDismissRequest = { pendingComputerRemoval = null },
-            title = { Text("Remove ${computer.name}?") },
-            text = { Text("This removes the saved connection from this phone only.") },
+            title = { Text(if (isJa) "「${computer.name}」を削除しますか？" else "Remove ${computer.name}?") },
+            text = {
+                Text(
+                    if (isJa) "この端末に保存されている接続情報のみを削除します。"
+                    else "This removes the saved connection from this phone only.",
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         pendingComputerRemoval = null
                         session.forgetConnection(computer.id)
                     },
-                ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                ) { Text(if (isJa) "削除" else "Remove", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingComputerRemoval = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingComputerRemoval = null }) { Text(strings.cancel) }
             },
         )
     }
@@ -464,10 +493,8 @@ fun SettingsScreen(
     if (choosingActivity) {
         AlertDialog(
             onDismissRequest = { choosingActivity = false },
-            title = { Text("Activity detail") },
+            title = { Text(strings.activityDetail) },
             text = {
-                // iOS draws a Picker (SettingsView.swift:67-78), which marks the
-                // choice already in force; three plain buttons do not.
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ActivityDetail.entries.forEach { detail ->
                         Row(
@@ -488,15 +515,15 @@ fun SettingsScreen(
                         ) {
                             RadioButton(selected = detail == activityDetail, onClick = null)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(detail.label, textAlign = TextAlign.Start)
-                                Text(detail.caption, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+                                Text(localizedActivityLabel(detail, language), textAlign = TextAlign.Start)
+                                Text(localizedActivityCaption(detail, language), style = MaterialTheme.typography.bodySmall, color = secondaryTint)
                             }
                         }
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { choosingActivity = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { choosingActivity = false }) { Text(strings.cancel) } },
         )
     }
 
@@ -598,14 +625,16 @@ private fun SettingsRow(label: String, value: String) {
  */
 @Composable
 private fun AddressRow(
+    label: String,
     address: String,
     expanded: Boolean,
     copied: Boolean,
+    isJa: Boolean,
     onToggle: () -> Unit,
     onCopy: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Address", style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
         if (expanded) {
             // Selectable, because the reason to show it in full is to take it away.
             SelectionContainer {
@@ -628,10 +657,22 @@ private fun AddressRow(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = onToggle) {
-                Text(if (expanded) "Hide full address" else "Show full address")
+                Text(
+                    if (isJa) {
+                        if (expanded) "アドレスを折りたたむ" else "全アドレスを表示"
+                    } else {
+                        if (expanded) "Hide full address" else "Show full address"
+                    },
+                )
             }
             TextButton(onClick = onCopy) {
-                Text(if (copied) "Copied" else "Copy")
+                Text(
+                    if (isJa) {
+                        if (copied) "コピー済み" else "コピー"
+                    } else {
+                        if (copied) "Copied" else "Copy"
+                    },
+                )
             }
         }
     }
@@ -695,12 +736,71 @@ private const val COPIED_LABEL_MILLIS = 2_000L
  * What the Troubleshooting section says before offering to reconnect — the port
  * of `ConnectionSecurityView.troubleshootingText` (`ios/App/SettingsView.swift:445-458`).
  */
-internal fun troubleshootingText(status: Session.Status): String = when (status) {
-    Session.Status.Live -> "This computer is connected and responding normally."
-    Session.Status.Connecting -> "OpenMausBot is trying the saved connection automatically."
-    Session.Status.Unauthorized -> "This phone was removed from the computer. Pair it again to reconnect."
-    Session.Status.Unpaired -> "This phone is not paired with a computer."
-    is Session.Status.Offline -> status.message
+internal fun troubleshootingText(
+    status: Session.Status,
+    language: AppLanguage = AppLanguage.EN,
+): String = when (language) {
+    AppLanguage.JA -> when (status) {
+        Session.Status.Live -> "このコンピューターは正常に接続されています。"
+        Session.Status.Connecting -> "保存済みの接続先へ自動的に再接続しています。"
+        Session.Status.Unauthorized -> "この端末はコンピューター側から解除されました。再度ペアリングしてください。"
+        Session.Status.Unpaired -> "この端末はコンピューターとペアリングされていません。"
+        is Session.Status.Offline -> status.message
+    }
+    AppLanguage.EN -> when (status) {
+        Session.Status.Live -> "This computer is connected and responding normally."
+        Session.Status.Connecting -> "OpenMausBot is trying the saved connection automatically."
+        Session.Status.Unauthorized -> "This phone was removed from the computer. Pair it again to reconnect."
+        Session.Status.Unpaired -> "This phone is not paired with a computer."
+        is Session.Status.Offline -> status.message
+    }
+}
+
+private fun localizedConnectionStatus(status: Session.Status, language: AppLanguage): String {
+    if (language != AppLanguage.JA) return SettingsPolicy.statusText(status)
+    return when (status) {
+        Session.Status.Live -> "接続済み"
+        Session.Status.Connecting -> "接続中…"
+        Session.Status.Unauthorized -> "ペアリング解除済み"
+        Session.Status.Unpaired -> "未接続"
+        is Session.Status.Offline -> "オフライン"
+    }
+}
+
+private fun localizedNotificationStatus(access: NotificationAccess, language: AppLanguage): String {
+    if (language != AppLanguage.JA) return NotificationPermissionController.statusText(access)
+    return when (access) {
+        NotificationAccess.GRANTED -> "許可済み"
+        NotificationAccess.ASKABLE -> "未許可"
+        NotificationAccess.BLOCKED -> "システム設定でオフ"
+    }
+}
+
+private fun localizedNotificationButton(access: NotificationAccess, language: AppLanguage): String {
+    if (language != AppLanguage.JA) return NotificationPermissionController.buttonText(access)
+    return when (access) {
+        NotificationAccess.GRANTED -> "許可済み"
+        NotificationAccess.ASKABLE -> "通知を許可"
+        NotificationAccess.BLOCKED -> "システム設定を開く"
+    }
+}
+
+private fun localizedActivityLabel(detail: ActivityDetail, language: AppLanguage): String {
+    if (language != AppLanguage.JA) return detail.label
+    return when (detail) {
+        ActivityDetail.FULL -> "詳細"
+        ActivityDetail.REDUCED -> "シンプル"
+        ActivityDetail.HIDDEN -> "オフ"
+    }
+}
+
+private fun localizedActivityCaption(detail: ActivityDetail, language: AppLanguage): String {
+    if (language != AppLanguage.JA) return detail.caption
+    return when (detail) {
+        ActivityDetail.FULL -> "すべてのツール呼び出しと作業ステップを表示します。"
+        ActivityDetail.REDUCED -> "要約された作業ステップのみ表示します。"
+        ActivityDetail.HIDDEN -> "ボットの作業ステップを非表示にします。"
+    }
 }
 
 /**

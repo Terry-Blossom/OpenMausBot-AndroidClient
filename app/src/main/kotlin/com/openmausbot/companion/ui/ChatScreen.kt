@@ -972,7 +972,14 @@ private fun LoadedChat(
                     if (liveCount == 1) {
                         item(key = LIVE_BUBBLE_KEY) {
                             if (tail == TranscriptTail.WORKING) {
-                                WorkingBubble(name = chat.name, color = chat.color)
+                                val activeBot = (chat as? Chat.BotChat)?.bot
+                                WorkingBubble(
+                                    name = chat.name,
+                                    color = chat.color,
+                                    chat = chat,
+                                    activity = activeBot?.activity,
+                                    waitingOnTeammate = activeBot?.waitingOnTeammate == true,
+                                )
                             } else {
                                 StreamingBubble(text = liveText, reasoning = liveReasoning)
                             }

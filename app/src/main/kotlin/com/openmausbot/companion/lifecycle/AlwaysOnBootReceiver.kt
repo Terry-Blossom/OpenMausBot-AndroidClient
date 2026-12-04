@@ -15,7 +15,7 @@ class AlwaysOnBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         if (AlwaysOnPreferences(context).enabled.value) {
-            AlwaysOnConnectionService.start(context)
+            runCatching { AlwaysOnConnectionService.start(context) }
         }
     }
 }

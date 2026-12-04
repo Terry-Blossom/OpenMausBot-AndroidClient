@@ -218,6 +218,16 @@ internal fun AgentProfileSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         if (!editing) {
             val isJa = environment.chatPreferences.language.collectAsState().value == com.openmausbot.companion.storage.AppLanguage.JA
+            val strings = LocalAppStrings.current
+            var profileTab by rememberSaveable { mutableStateOf(0) }
+            var showAllThreads by rememberSaveable { mutableStateOf(false) }
+            var pickingModel by remember { mutableStateOf(false) }
+            var pickingEffort by remember { mutableStateOf(false) }
+            var editingProfileDialog by remember { mutableStateOf(false) }
+            var overview by remember(current.id) { mutableStateOf<com.openmausbot.companion.core.BotOverview?>(null) }
+            LaunchedEffect(current.id) {
+                overview = session.loadOverview(current.id)
+            }
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
@@ -245,16 +255,12 @@ internal fun AgentProfileSheet(
                         )
                         ChromeButton(
                             icon = Icons.Filled.MoreVert,
-                            contentDescription = "Edit",
-                            onClick = { editing = true },
+                            contentDescription = if (isJa) "編集" else "Edit",
+                            onClick = { editingProfileDialog = true },
                             size = 40.dp,
                         )
                     }
                 }
-
-                val strings = LocalAppStrings.current
-                var profileTab by rememberSaveable { mutableStateOf(0) }
-                var showAllThreads by rememberSaveable { mutableStateOf(false) }
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -323,7 +329,7 @@ internal fun AgentProfileSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { editing = true }
+                                    .clickable { pickingModel = true }
                                     .padding(horizontal = 6.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -356,7 +362,7 @@ internal fun AgentProfileSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { editing = true }
+                                    .clickable { pickingEffort = true }
                                     .padding(horizontal = 6.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -381,6 +387,8 @@ internal fun AgentProfileSheet(
                                 }
                             }
 
+                            val skillCount = overview?.does?.size ?: 0
+                            val routineCount = overview?.recent?.size ?: 0
                             ProfileNavRow(
                                 icon = Icons.Filled.Info,
                                 title = strings.memoryLabel,
@@ -390,7 +398,7 @@ internal fun AgentProfileSheet(
                             ProfileNavRow(
                                 icon = Icons.Filled.Info,
                                 title = strings.skillsLabel,
-                                trailing = strings.noneLabel,
+                                trailing = if (skillCount > 0) (if (isJa) "${skillCount} 件" else "$skillCount") else strings.noneLabel,
                                 onClick = { onOpenOverview(current.id) },
                             )
                             ProfileNavRow(
@@ -402,7 +410,7 @@ internal fun AgentProfileSheet(
                             ProfileNavRow(
                                 iconPainter = painterResource(R.drawable.ic_schedule),
                                 title = strings.routinesLabel,
-                                trailing = strings.noneLabel,
+                                trailing = if (routineCount > 0) (if (isJa) "${routineCount} 件" else "$routineCount") else strings.noneLabel,
                                 onClick = {
                                     onDismiss()
                                     onOpenRoutines()
@@ -587,6 +595,176 @@ internal fun AgentProfileSheet(
                             )
                         }
                     }
+                }
+
+                if (pickingModel) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { pickingModel = false },
+                        title = { Text(strings.modelLabel) },
+                        text = {
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(max = 360.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (!modelsLoaded) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                } else {
+                                    instances.forEach { inst ->
+                                        Text(
+                                            text = inst.displayName?.takeIf { it.isNotBlank() } ?: inst.instanceId,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = secondaryTint,
+                                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                        )
+                                        inst.models.options.forEach { model ->
+                                            val isSelected = current.modelSelection.instanceId == inst.instanceId &&
+                                                current.modelSelection.model == model.id
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                                                    .clickable {
+                                                        pickingModel = false
+                                                        scope.launch {
+                                                            session.updateModel(
+                                                                ModelSelection(
+                                                                    instanceId = inst.instanceId,
+                                                                    model = model.id,
+                                                                    effort = current.modelSelection.effort,
+                                                                ),
+                                                                forBot = current,
+                                                            )
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                ProviderBadge(provider = "${inst.instanceId} ${model.id}", size = 16.dp)
+                                                Text(
+                                                    text = model.label.ifBlank { model.id },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (isSelected) {
+                                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {},
+                        dismissButton = {
+                            TextButton(onClick = { pickingModel = false }) { Text(strings.cancel) }
+                        },
+                    )
+                }
+
+                if (pickingEffort) {
+                    val options = listOf(
+                        "low" to (if (isJa) "低 (Low)" else "Low"),
+                        "medium" to (if (isJa) "中 (Medium)" else "Medium"),
+                        "high" to (if (isJa) "高 (High)" else "High"),
+                        "" to (if (isJa) "デフォルト" else "Default"),
+                    )
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { pickingEffort = false },
+                        title = { Text(strings.reasoningLabel) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                options.forEach { (value, label) ->
+                                    val isSelected = current.modelSelection.effort.orEmpty() == value
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                                            .clickable {
+                                                pickingEffort = false
+                                                scope.launch {
+                                                    session.updateModel(
+                                                        current.modelSelection.copy(effort = value.ifEmpty { null }),
+                                                        forBot = current,
+                                                    )
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(label, modifier = Modifier.weight(1f))
+                                        if (isSelected) {
+                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {},
+                        dismissButton = {
+                            TextButton(onClick = { pickingEffort = false }) { Text(strings.cancel) }
+                        },
+                    )
+                }
+
+                if (editingProfileDialog) {
+                    var nameDraft by remember(current.id) { mutableStateOf(current.name) }
+                    var titleDraft by remember(current.id) { mutableStateOf(current.title) }
+                    var notifDraft by remember(current.id) { mutableStateOf(current.notifications) }
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { editingProfileDialog = false },
+                        title = { Text(if (isJa) "ボットを編集" else "Edit bot") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = nameDraft,
+                                    onValueChange = { nameDraft = it },
+                                    label = { Text(strings.name) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = titleDraft,
+                                    onValueChange = { titleDraft = it },
+                                    label = { Text(if (isJa) "役割" else "Role") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(strings.notifications)
+                                    Switch(checked = notifDraft, onCheckedChange = { notifDraft = it })
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    editingProfileDialog = false
+                                    scope.launch {
+                                        session.updateProfile(
+                                            BotProfilePatch(
+                                                name = nameDraft.trim().takeIf { it.isNotEmpty() && it != current.name },
+                                                title = titleDraft.trim().takeIf { it != current.title },
+                                                notifications = notifDraft.takeIf { it != current.notifications },
+                                            ),
+                                            forBot = current,
+                                        )
+                                    }
+                                },
+                            ) { Text(strings.save) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { editingProfileDialog = false }) { Text(strings.cancel) }
+                        },
+                    )
                 }
             }
             return@ModalBottomSheet

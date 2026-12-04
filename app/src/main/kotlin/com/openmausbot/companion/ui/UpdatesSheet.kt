@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.chatSummaries
 import kotlinx.coroutines.launch
 
 /**
@@ -138,28 +139,43 @@ internal fun MascotStack(colors: List<String>, size: Dp = 28.dp, overlap: Dp = 1
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
-    val session = LocalCompanion.current.session
+    val environment = LocalCompanion.current
+    val session = environment.session
     val state by session.state.collectAsState()
+    val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
     val strings = LocalAppStrings.current
     var selectedTab by remember { mutableStateOf(0) }
 
     val updates = remember(state) { state.updates }
+    val summaries = remember(state, activityDetail) { state.chatSummaries(activityDetail) }
     val inboxItems = remember(updates) {
         updates.filter { it.kind == UpdateKind.NEEDS_YOU || it.chat.unread }
     }
     val activeItems = remember(updates) {
         updates.filter { it.kind == UpdateKind.WORKING || it.chat.busy }
     }
-    val doneItems = remember(updates) {
-        updates.filter { it.kind == UpdateKind.TO_REVIEW && !it.chat.busy }
+    val doneItems = remember(updates, summaries) {
+        val fromUpdates = updates.filter { it.kind == UpdateKind.TO_REVIEW && !it.chat.busy }
+        val seenIds = fromUpdates.map { it.chat.conversationId }.toSet()
+        val completedSummaries = summaries
+            .filter { !it.chat.busy && it.lastActivity > 0 && it.chat.conversationId !in seenIds }
+            .sortedByDescending { it.lastActivity }
+            .map { summary ->
+                ChatUpdate(
+                    chat = summary.chat,
+                    kind = UpdateKind.TO_REVIEW,
+                    line = summary.preview.ifBlank { strings.doneTab },
+                )
+            }
+        fromUpdates + completedSummaries
     }
     val shown = when (selectedTab) {
         0 -> inboxItems
         1 -> activeItems
         else -> doneItems
     }
-    val faces = remember(state, updates) {
-        updates.associate { it.id to MausState.forChat(it.chat, state) }
+    val faces = remember(state, shown) {
+        shown.associate { it.id to MausState.forChat(it.chat, state) }
     }
 
     ModalBottomSheet(
