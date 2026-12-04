@@ -29,7 +29,9 @@ class MausAvatarTest {
         assertEquals(0xFFD8A729.toInt(), MausPalette.argb("yellow"))
         assertEquals(0xFF01A492.toInt(), MausPalette.argb("teal"))
         assertEquals(0xFFE5634E.toInt(), MausPalette.argb("coral"))
-        assertEquals(10, MausPalette.names.size)
+        assertEquals(0xFFA8ADB4.toInt(), MausPalette.argb("silver"))
+        assertEquals(0xFFB3BAC4.toInt(), MausPalette.argb("chrome"))
+        assertEquals(12, MausPalette.names.size)
     }
 
     @Test

@@ -503,6 +503,43 @@ class CompanionClient(
         ),
     )
 
+    suspend fun startLiveSession(botId: String, threadId: String): LiveSessionResponse = send(
+        makeRequest(
+            "POST",
+            "/api/live/session",
+            body = buildJsonObject {
+                put("botId", botId)
+                put("threadId", threadId)
+            },
+        ),
+    )
+
+    suspend fun endLiveCall(callId: String) {
+        sendUnit(
+            makeRequest(
+                "POST",
+                "/api/live/call/end",
+                body = buildJsonObject { put("callId", callId) },
+            ),
+        )
+    }
+
+    suspend fun relayLive(
+        sessionId: String,
+        token: String,
+        bodyFields: JsonObject = buildJsonObject {},
+    ): LiveRelayResponse = send(
+        makeRequest(
+            "POST",
+            "/api/live/relay",
+            body = buildJsonObject {
+                put("sessionId", sessionId)
+                put("token", token)
+                bodyFields.forEach { (k, v) -> put(k, v) }
+            },
+        ),
+    )
+
     /**
      * Store (or, with an empty string, remove) the workspace's ElevenLabs key.
      * The companion forwards only this shape, and the server checks a

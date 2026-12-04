@@ -148,7 +148,7 @@ data class CompanionState(
             val visibleBots = bots.filter { it.hidden != true }
             val visibleChannels = rooms.filter { it.dm != true }
             val sectionChiefs = visibleBots.filter {
-                it.chiefOfStaff == true && sectionName(it.section) != null
+                it.chiefOfStaff == true && !isSidebarPinned(it) && sectionName(it.section) != null
             }
             val sectionBots = visibleBots.filter {
                 it.chiefOfStaff != true && !isSidebarPinned(it) && sectionName(it.section) != null
@@ -171,7 +171,7 @@ data class CompanionState(
 
     val unsectionedChief: Bot?
         get() = bots.firstOrNull {
-            it.hidden != true && it.chiefOfStaff == true && sectionName(it.section) == null
+            it.hidden != true && it.chiefOfStaff == true && !isSidebarPinned(it) && sectionName(it.section) == null
         }
 
     val unsectionedBots: List<Bot>

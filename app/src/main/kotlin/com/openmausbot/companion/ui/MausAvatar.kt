@@ -1,6 +1,7 @@
 package com.openmausbot.companion.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -26,13 +27,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openmausbot.companion.R
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -56,6 +60,9 @@ internal fun MausAvatar(
     color: String,
     /** Which catalog body to draw; null and unknown ids fall back to the cursor. */
     bodyId: String? = MausSilhouette.defaultBody,
+    material: String? = null,
+    bodyColor: String? = null,
+    faceColor: String? = null,
     size: Dp = 52.dp,
     state: MausState = MausState.IDLE,
     /** Off draws the state's resting face, still. For lists of many. */
@@ -65,16 +72,54 @@ internal fun MausAvatar(
     val engine = remember { MausFaceEngine() }
     val geometry = remember { MausFaceGeometry() }
     val clock = remember { MausFrameClock() }
-    val body = remember(color, bodyId) {
-        // The gradient runs corner to corner of the body's own bounds.
-        val bounds = MausSilhouette.faceBoxBounds(bodyId)
-        Brush.linearGradient(
-            colorStops = MausPalette.gradient(color)
-                .map { (position, argb) -> position to Color(argb) }
-                .toTypedArray(),
-            start = Offset(bounds.right, bounds.top),
-            end = Offset(bounds.left, bounds.bottom),
+    val resolvedBodyId = bodyId ?: MausSilhouette.defaultBody
+    val isSteelCursor = color == "chrome" && resolvedBodyId == MausBodies.DEFAULT_ID && bodyColor == null
+    val facePaintColor = remember(faceColor, isSteelCursor) {
+        MausPalette.parseHexOrNull(faceColor)?.let(::Color)
+            ?: if (isSteelCursor) Color(0xFF1E2833) else Color.White
+    }
+    val body = remember(color, resolvedBodyId, material, bodyColor) {
+        val bounds = MausSilhouette.faceBoxBounds(resolvedBodyId)
+        val base = MausPalette.parseHexOrNull(bodyColor) ?: MausPalette.argb(color)
+        val w = (bounds.right - bounds.left).coerceAtLeast(1f)
+        val h = (bounds.bottom - bounds.top).coerceAtLeast(1f)
+        val isMatte = material == "matte"
+        val stops = if (isMatte) {
+            arrayOf(
+                0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.24)),
+                0.58f to Color(base),
+                1f to Color(MausPalette.mix(base, 0xFF000000.toInt(), 0.20)),
+            )
+        } else {
+            arrayOf(
+                0f to Color(MausPalette.mix(base, 0xFFFFFFFF.toInt(), 0.60)),
+                0.48f to Color(base),
+                1f to Color(MausPalette.mix(base, 0xFF000000.toInt(), 0.42)),
+            )
+        }
+        Brush.radialGradient(
+            colorStops = stops,
+            center = Offset(bounds.left + w * 0.34f, bounds.top + h * 0.26f),
+            radius = max(w, h) * 0.92f,
         )
+    }
+    val specular = remember(resolvedBodyId, material) {
+        if (material == "matte") {
+            null
+        } else {
+            val bounds = MausSilhouette.faceBoxBounds(resolvedBodyId)
+            val w = (bounds.right - bounds.left).coerceAtLeast(1f)
+            val h = (bounds.bottom - bounds.top).coerceAtLeast(1f)
+            Brush.radialGradient(
+                colorStops = arrayOf(
+                    0f to Color.White.copy(alpha = if (material == "metallic") 0.50f else 0.30f),
+                    0.45f to Color.White.copy(alpha = if (material == "metallic") 0.14f else 0.06f),
+                    1f to Color.Transparent,
+                ),
+                center = Offset(bounds.left + w * 0.32f, bounds.top + h * 0.24f),
+                radius = max(w, h) * 0.55f,
+            )
+        }
     }
 
     var moving by remember { mutableStateOf(false) }
@@ -95,20 +140,37 @@ internal fun MausAvatar(
             }
     }
 
-    Canvas(
+    Box(
         modifier = modifier
             .size(size)
-            // Empty bounds mean every ancestor has clipped this away, or it is off
-            // the window — the two ways a composed avatar can be invisible.
             .onGloballyPositioned { shown = !it.boundsInWindow().isEmpty }
-            // The mascot repeats the name beside it; announcing it twice is noise.
             .semantics { },
     ) {
-        val now = clock.nanos.longValue
-        val live = moving
-        engine.setState(state, now)
-        if (live) engine.advance(now) else engine.rest()
-        drawMaus(engine, geometry, body, bodyId, live, now)
+        if (isSteelCursor) {
+            Image(
+                painter = painterResource(R.drawable.maus_cursor_steel),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(size),
+            )
+        }
+        Canvas(modifier = Modifier.size(size)) {
+            val now = clock.nanos.longValue
+            val live = moving
+            engine.setState(state, now)
+            if (live) engine.advance(now) else engine.rest()
+            drawMaus(
+                engine = engine,
+                geometry = geometry,
+                body = body,
+                specular = specular,
+                drawBodyFill = !isSteelCursor,
+                faceColor = facePaintColor,
+                bodyId = resolvedBodyId,
+                live = live,
+                nowNanos = now,
+            )
+        }
     }
 }
 
@@ -207,6 +269,9 @@ private fun DrawScope.drawMaus(
     engine: MausFaceEngine,
     geometry: MausFaceGeometry,
     body: Brush,
+    specular: Brush?,
+    drawBodyFill: Boolean,
+    faceColor: Color,
     bodyId: String?,
     live: Boolean,
     nowNanos: Long,
@@ -239,7 +304,7 @@ private fun DrawScope.drawMaus(
                 scale(pose.squashX, pose.squashY, Offset(centre, MausFaceData.FACE_BOX))
             }
         }) {
-            drawBody(engine, geometry, body, bodyId, nowNanos)
+            drawBody(engine, geometry, body, specular, drawBodyFill, faceColor, bodyId, nowNanos)
         }
 
         if (trail != null) drawComets(geometry, front = true)
@@ -250,13 +315,21 @@ private fun DrawScope.drawBody(
     engine: MausFaceEngine,
     geometry: MausFaceGeometry,
     body: Brush,
+    specular: Brush?,
+    drawBodyFill: Boolean,
+    faceColor: Color,
     bodyId: String?,
     nowNanos: Long,
 ) {
     // Parsed and placed once per body, inside [MausSilhouette]; this is a lookup.
     val silhouette = MausSilhouette.inFaceBox(bodyId)
     val anchor = MausSilhouette.anchor(bodyId)
-    drawPath(silhouette, body)
+    if (drawBodyFill) {
+        drawPath(silhouette, body)
+        if (specular != null) {
+            drawPath(silhouette, specular)
+        }
+    }
 
     // The face is painted on the body: clipped to it, anchored in it — where the
     // generator solved the anchor for this body.
@@ -269,14 +342,14 @@ private fun DrawScope.drawBody(
             val left = engine.ring(0)
             val right = engine.ring(1)
             val blink = engine.blinkScale(nowNanos)
-            drawEye(left, geometry.eyes[0], blink)
-            drawEye(right, geometry.eyes[1], blink)
-            drawMouth(left, right, engine.mouth(), geometry.mouth)
+            drawEye(left, geometry.eyes[0], blink, faceColor)
+            drawEye(right, geometry.eyes[1], blink, faceColor)
+            drawMouth(left, right, engine.mouth(), geometry.mouth, faceColor)
         }
     }
 }
 
-private fun DrawScope.drawEye(ring: FloatArray, path: Path, blink: Float) {
+private fun DrawScope.drawEye(ring: FloatArray, path: Path, blink: Float, faceColor: Color) {
     val axis = centreY(ring)
     path.reset()
     var index = 0
@@ -287,14 +360,14 @@ private fun DrawScope.drawEye(ring: FloatArray, path: Path, blink: Float) {
         index += 2
     }
     path.close()
-    drawPath(path, Color.White)
+    drawPath(path, faceColor)
 }
 
 /**
  * The mouth hangs off the eyes: centred under the pair, tilted with them, pushed
  * clear of whichever eye is tallest.
  */
-private fun DrawScope.drawMouth(left: FloatArray, right: FloatArray, mouth: FloatArray, path: Path) {
+private fun DrawScope.drawMouth(left: FloatArray, right: FloatArray, mouth: FloatArray, path: Path, faceColor: Color) {
     val leftX = centreX(left)
     val leftY = centreY(left)
     val rightX = centreX(right)
@@ -318,7 +391,7 @@ private fun DrawScope.drawMouth(left: FloatArray, right: FloatArray, mouth: Floa
         originX + halfWidth * cosAngle,
         originY + halfWidth * sinAngle,
     )
-    drawPath(path = path, color = Color.White, style = mouthStroke)
+    drawPath(path = path, color = faceColor, style = mouthStroke)
 }
 
 /**

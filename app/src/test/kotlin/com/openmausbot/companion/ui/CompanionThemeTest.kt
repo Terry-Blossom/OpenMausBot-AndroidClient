@@ -60,18 +60,18 @@ class CompanionThemeTest {
     @Test
     fun darkIsTheNeutralPaletteSampledFromTheReference() {
         val dark = renderBoth().getValue(true)
-        assertEquals(Color(0xFF141414), dark.background)
+        assertEquals(Color(0xFF121212), dark.background)
         assertEquals(Color(0xFFFFFFFF), dark.primary)
-        assertEquals(Color(0xFF2C2C2E), dark.card)
-        assertEquals(Color(0xFF95959B), dark.secondaryText)
-        assertEquals(Color(0xFF212121), dark.theirs)
+        assertEquals(Color(0xFF242424), dark.card)
+        assertEquals(Color(0xFFA8A8AD), dark.secondaryText)
+        assertEquals(Color(0xFF1F1F1F), dark.theirs)
     }
 
     @Test
     fun lightInvertsTheOneFilledAction() {
         val light = renderBoth().getValue(false)
-        assertEquals(Color(0xFFFFFFFF), light.background)
-        assertEquals(Color(0xFF000000), light.primary)
+        assertEquals(Color(0xFFF4F3EE), light.background)
+        assertEquals(Color(0xFF1C1C1C), light.primary)
     }
 
     @Test

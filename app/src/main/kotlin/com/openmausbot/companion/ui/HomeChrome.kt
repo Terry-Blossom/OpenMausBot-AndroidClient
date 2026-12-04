@@ -7,6 +7,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -95,23 +96,13 @@ internal fun HomeHero(bot: Bot, face: MausState, chief: Boolean, onClick: () -> 
         Box(modifier = Modifier.size(HERO + 6.dp)) {
             BotAvatar(bot = bot, size = HERO, state = face, modifier = Modifier.align(Alignment.Center))
             if (chief) {
-                Box(
+                CrownBadge(
+                    size = 30.dp,
+                    ringColor = MaterialTheme.colorScheme.background,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .offset(x = 2.dp, y = (-4).dp)
-                        .size(30.dp)
-                        .background(MaterialTheme.colorScheme.background, CircleShape)
-                        .padding(3.dp)
-                        .background(AppColors.status.warning, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = "Chief of Staff",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
+                        .offset(x = 2.dp, y = (-4).dp),
+                )
             }
         }
         Spacer(Modifier.height(7.dp))
@@ -122,6 +113,39 @@ internal fun HomeHero(bot: Bot, face: MausState, chief: Boolean, onClick: () -> 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** Gold crown badge matching the PC Chief of Staff indicator. */
+@Composable
+internal fun CrownBadge(
+    size: Dp,
+    ringColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(ringColor, CircleShape)
+            .padding(2.dp)
+            .background(Color(0xFFE59A1A), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(size * 0.56f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val path = Path().apply {
+                moveTo(w * 0.10f, h * 0.78f)
+                lineTo(w * 0.08f, h * 0.28f)
+                lineTo(w * 0.34f, h * 0.52f)
+                lineTo(w * 0.50f, h * 0.18f)
+                lineTo(w * 0.66f, h * 0.52f)
+                lineTo(w * 0.92f, h * 0.28f)
+                lineTo(w * 0.90f, h * 0.78f)
+                close()
+            }
+            drawPath(path, Color.White)
+        }
     }
 }
 

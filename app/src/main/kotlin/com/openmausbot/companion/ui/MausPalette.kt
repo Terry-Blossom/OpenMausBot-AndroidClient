@@ -21,11 +21,20 @@ object MausPalette {
         "yellow" to 0xFFD8A729.toInt(),
         "teal" to 0xFF01A492.toInt(),
         "coral" to 0xFFE5634E.toInt(),
+        "silver" to 0xFFA8ADB4.toInt(),
+        "chrome" to 0xFFB3BAC4.toInt(),
     )
 
     val names: Set<String> get() = hex.keys
 
     fun argb(name: String): Int = hex[name] ?: FALLBACK
+
+    fun parseHexOrNull(raw: String?): Int? {
+        val clean = raw?.trim()?.removePrefix("#") ?: return null
+        if (clean.length != 6) return null
+        val rgb = clean.toIntOrNull(16) ?: return null
+        return (0xFF shl 24) or rgb
+    }
 
     /**
      * Linear mix in sRGB, matching the `mix()` the desktop uses to build its

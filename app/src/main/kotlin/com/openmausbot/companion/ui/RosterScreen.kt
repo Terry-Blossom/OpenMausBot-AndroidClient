@@ -27,10 +27,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Create
@@ -38,7 +40,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -473,23 +474,35 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 ) {
                     AccountButton(name = connection?.name, onClick = { navigator.push(Destination.Settings) })
                     Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ChromeButton(
-                            icon = Icons.Filled.Search,
-                            contentDescription = "Search",
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TouchTarget(
                             onClick = {
                                 haptics.play(TactileAction.OPEN_SEARCH)
                                 bar = bar.openSearch()
                             },
                             size = CHROME_BUTTON,
-                        )
+                            contentDescription = "Search",
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                         Box {
-                            ChromeButton(
-                                icon = Icons.Filled.Add,
-                                contentDescription = "New",
+                            TouchTarget(
                                 onClick = { plusMenuOpen = true },
                                 size = CHROME_BUTTON,
-                            )
+                                contentDescription = "New",
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
                             AnchoredMenu(
                                 expanded = plusMenuOpen,
                                 onDismiss = { plusMenuOpen = false },
@@ -526,12 +539,18 @@ fun RosterScreen(navigator: CompanionNavigator) {
             }
         }
 
+        val quickTargetBot = remember(state.bots) {
+            state.bots.firstOrNull { it.hidden != true && it.chiefOfStaff == true }
+                ?: state.bots.firstOrNull { it.hidden != true }
+        }
         HomeBottomBar(
             bar = bar,
             onBar = { bar = it },
-            onOpenSearch = {
-                haptics.play(TactileAction.OPEN_SEARCH)
-                bar = bar.openSearch()
+            chiefBot = quickTargetBot,
+            onQuickSend = { target, text ->
+                val chat = Chat.BotChat(target)
+                scope.launch { session.send(text, chat) }
+                navigator.open(chat)
             },
             onConnectApps = { navigator.push(Destination.ConnectedApps) },
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -622,22 +641,11 @@ private fun PinnedBotTile(
                 modifier = Modifier.align(Alignment.Center),
             )
             if (chief) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(20.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
-                        .padding(2.dp)
-                        .background(AppColors.status.warning, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = "Chief of Staff",
-                        tint = Color.White,
-                        modifier = Modifier.size(11.dp),
-                    )
-                }
+                CrownBadge(
+                    size = 20.dp,
+                    ringColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
             }
         }
         Text(
@@ -736,14 +744,25 @@ private fun SearchChips(selected: SearchFilter, onSelect: (SearchFilter) -> Unit
 private fun HomeBottomBar(
     bar: RosterBar,
     onBar: (RosterBar) -> Unit,
-    onOpenSearch: () -> Unit,
+    chiefBot: Bot?,
+    onQuickSend: (Bot, String) -> Unit,
     onConnectApps: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    var quickDraft by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(bar.searchOpen) {
         if (bar.searchOpen) focus.requestFocus() else focusManager.clearFocus()
+    }
+
+    val sendQuick = {
+        val trimmed = quickDraft.trim()
+        if (trimmed.isNotEmpty() && chiefBot != null) {
+            quickDraft = ""
+            focusManager.clearFocus()
+            onQuickSend(chiefBot, trimmed)
+        }
     }
 
     Row(
@@ -766,22 +785,21 @@ private fun HomeBottomBar(
                 .weight(1f)
                 .height(PILL_HEIGHT)
                 .chromeCapsule()
-                .then(if (bar.searchOpen) Modifier else Modifier.pressable(onClick = onOpenSearch))
                 .padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-            Box(modifier = Modifier.weight(1f)) {
-                if (!bar.searchOpen || bar.query.isEmpty()) {
-                    Text("Search", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (bar.searchOpen) {
+            if (bar.searchOpen) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    if (bar.query.isEmpty()) {
+                        Text("Search", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     BasicTextField(
                         value = bar.query,
                         onValueChange = { onBar(bar.typed(it)) },
@@ -796,14 +814,59 @@ private fun HomeBottomBar(
                             .focusRequester(focus),
                     )
                 }
-            }
-            if (bar.searchOpen && bar.query.isNotEmpty()) {
-                TouchTarget(onClick = { onBar(bar.clearQuery()) }, size = 24.dp) {
+                if (bar.query.isNotEmpty()) {
+                    TouchTarget(onClick = { onBar(bar.clearQuery()) }, size = 24.dp) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Clear search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            } else {
+                val placeholder = chiefBot?.let { "${it.name}にメッセージ" } ?: "メッセージ"
+                Box(modifier = Modifier.weight(1f)) {
+                    if (quickDraft.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = quickDraft,
+                        onValueChange = { quickDraft = it },
+                        singleLine = true,
+                        enabled = chiefBot != null,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { sendQuick() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val canSend = quickDraft.trim().isNotEmpty() && chiefBot != null
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (canSend) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                        .pressable(onClick = sendQuick, enabled = canSend, onClickLabel = "Send"),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Clear search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Send",
+                        tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }

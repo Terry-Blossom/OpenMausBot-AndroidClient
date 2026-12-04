@@ -1992,6 +1992,24 @@ class Session(
         return activeClient.speak(text, voiceId)
     }
 
+    suspend fun startLiveSession(botId: String, threadId: String): LiveSessionResponse {
+        val activeClient = client ?: throw APIError.Transport("This computer is offline.")
+        return activeClient.startLiveSession(botId, threadId)
+    }
+
+    suspend fun endLiveCall(callId: String) {
+        runCatching { client?.endLiveCall(callId) }
+    }
+
+    suspend fun relayLive(
+        sessionId: String,
+        token: String,
+        bodyFields: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.buildJsonObject {},
+    ): LiveRelayResponse {
+        val activeClient = client ?: throw APIError.Transport("This computer is offline.")
+        return activeClient.relayLive(sessionId, token, bodyFields)
+    }
+
     /** Save the ElevenLabs key on the computer. The server's reason when it refuses, null on success. */
     suspend fun updateVoiceKey(key: String): String? {
         val activeClient = client ?: return "This computer is offline."

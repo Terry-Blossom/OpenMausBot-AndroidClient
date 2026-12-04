@@ -418,6 +418,9 @@ data class Bot(
      * harness included) means the shipped `cursor` silhouette.
      */
     val mascotBody: String? = null,
+    val mascotMaterial: String? = null,
+    val mascotBodyColor: String? = null,
+    val mascotFaceColor: String? = null,
     val tasks: List<BotTask>? = null,
     val messages: List<Message>? = null,
     val activeLeafId: String? = null,
@@ -813,10 +816,63 @@ data class ConfigFlag(
 data class Profile(val name: String, val email: String)
 
 @Serializable
+data class LiveConfigStatus(
+    val configured: Boolean = false,
+    val provider: String? = null,
+    val voice: String? = null,
+    val idleMinutes: Int? = null,
+)
+
+@Serializable
+data class LiveCallInfo(
+    val callId: String,
+    val status: String = "connecting",
+    val endReason: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class LiveGeminiSession(
+    val session_id: String,
+    val ws_url: String? = null,
+    val token: String? = null,
+    val model: String? = null,
+)
+
+@Serializable
+data class LiveTransport(
+    val type: String,
+    val relayToken: String? = null,
+    val session: LiveGeminiSession? = null,
+    val sdp: String? = null,
+)
+
+@Serializable
+data class LiveSessionResponse(
+    val call: LiveCallInfo,
+    val transport: LiveTransport,
+)
+
+@Serializable
+data class LiveRelayCommand(
+    val type: String? = null,
+    val delegationId: String? = null,
+    val content: String? = null,
+    val kind: String? = null,
+)
+
+@Serializable
+data class LiveRelayResponse(
+    val closed: Boolean = false,
+    val commands: List<LiveRelayCommand> = emptyList(),
+)
+
+@Serializable
 data class ConfigStatus(
     val composio: ConfigFlag? = null,
     val box: ConfigFlag? = null,
     val tts: ConfigFlag? = null,
+    val live: LiveConfigStatus? = null,
     val imageGen: ConfigFlag? = null,
     val profile: Profile? = null,
 ) {

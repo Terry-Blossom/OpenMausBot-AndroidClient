@@ -45,6 +45,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.openmausbot.companion.R
 import com.openmausbot.companion.audio.CallSpeaker
+import com.openmausbot.companion.audio.GeminiLiveClient
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.Message
@@ -91,6 +92,12 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
     var sayGeneration by remember { mutableStateOf(0) }
     var speakerOn by remember { mutableStateOf(true) }
     var elapsedSeconds by remember { mutableStateOf(0) }
+    var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
+    var liveCallId by remember { mutableStateOf<String?>(null) }
+    var liveActive by remember { mutableStateOf(false) }
+    var liveMuted by remember { mutableStateOf(false) }
+    var liveHeard by remember { mutableStateOf("") }
+    var liveSaid by remember { mutableStateOf("") }
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -173,15 +180,56 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         }
     }
 
+    fun startTurnFallback() {
+        if (current.busy == true) phase = CallPhase.WORKING else listen()
+    }
+
     LaunchedEffect(Unit) {
         if (started) return@LaunchedEffect
         started = true
         spokenIds += messages.map { it.id }
-        if (current.busy == true) phase = CallPhase.WORKING else listen()
+        val liveCfg = session.configStatus()?.live
+        val useLive = liveCfg?.configured == true && (liveCfg.provider == "gemini" || liveCfg.provider == null)
+        if (useLive) {
+            phase = CallPhase.WORKING
+            val res = runCatching { session.startLiveSession(current.id, current.threadId) }.getOrNull()
+            val gemini = res?.transport?.session
+            if (res != null && res.transport.type == "gemini" && gemini != null) {
+                liveCallId = res.call.callId
+                liveActive = true
+                val client = GeminiLiveClient(
+                    session = session,
+                    liveSession = gemini,
+                    relayToken = res.transport.relayToken,
+                    onConnected = { phase = CallPhase.LISTENING },
+                    onSpeakingChanged = { isSpeaking ->
+                        phase = if (isSpeaking) CallPhase.SPEAKING else CallPhase.LISTENING
+                    },
+                    onHeard = { text ->
+                        liveHeard = text
+                        liveSaid = ""
+                    },
+                    onSaid = { text ->
+                        liveSaid = text
+                    },
+                    onNotice = { msg -> note = msg },
+                    onEnded = { reason ->
+                        liveActive = false
+                        liveClient = null
+                        if (reason != "ended") note = reason
+                    },
+                )
+                liveClient = client
+                client.start()
+                return@LaunchedEffect
+            }
+            res?.call?.callId?.let { id -> scope.launch { session.endLiveCall(id) } }
+        }
+        startTurnFallback()
     }
 
     LaunchedEffect(messages, current.busy) {
-        if (!started) return@LaunchedEffect
+        if (!started || liveActive) return@LaunchedEffect
         val fresh = messages.filter { it.id !in spokenIds }
         spokenIds += fresh.map { it.id }
         val pendingCard = messages.lastOrNull { it.card?.isPending == true }
@@ -218,10 +266,22 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         sayGeneration += 1
         microphone.stop()
         speaker.stop()
+        liveClient?.close()
+        liveClient = null
+        liveCallId?.let { id ->
+            liveCallId = null
+            scope.launch { session.endLiveCall(id) }
+        }
         onDismiss()
     }
 
     fun interrupt() {
+        if (liveActive) {
+            val next = !liveMuted
+            liveMuted = next
+            liveClient?.setMuted(next)
+            return
+        }
         if (phase != CallPhase.SPEAKING) return
         sayGeneration += 1
         speaker.stop()
@@ -232,6 +292,8 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         onDispose {
             microphone.stop()
             speaker.stop()
+            liveClient?.close()
+            liveCallId?.let { id -> scope.launch { session.endLiveCall(id) } }
         }
     }
 
@@ -248,7 +310,15 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
             animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
             label = "breathe",
         )
-        val (leftIcon, leftLabel, leftEnabled) = Triple(R.drawable.ic_pan_tool, "Interrupt and speak", phase == CallPhase.SPEAKING)
+        val (leftIcon, leftLabel, leftEnabled) = if (liveActive) {
+            Triple(
+                R.drawable.ic_mic,
+                if (liveMuted) "Unmute" else "Mute",
+                true,
+            )
+        } else {
+            Triple(R.drawable.ic_pan_tool, "Interrupt and speak", phase == CallPhase.SPEAKING)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -280,9 +350,15 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
                     color = secondaryTint,
                 )
                 Text(text = CallRules.phaseText(phase, current.name), style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
-                if (transcript.isNotEmpty() && phase == CallPhase.LISTENING) {
+                val displayTranscript = when {
+                    liveActive && phase == CallPhase.SPEAKING && liveSaid.isNotEmpty() -> liveSaid
+                    liveActive && liveHeard.isNotEmpty() -> liveHeard
+                    !liveActive && transcript.isNotEmpty() && phase == CallPhase.LISTENING -> transcript
+                    else -> ""
+                }
+                if (displayTranscript.isNotEmpty()) {
                     Text(
-                        text = transcript,
+                        text = displayTranscript,
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
                         maxLines = 4,

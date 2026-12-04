@@ -1,10 +1,16 @@
 package com.openmausbot.companion.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,6 +102,9 @@ internal fun BotAvatar(
         MausAvatar(
             color = bot.color,
             bodyId = bot.mascotBody,
+            material = bot.mascotMaterial,
+            bodyColor = bot.mascotBodyColor,
+            faceColor = bot.mascotFaceColor,
             size = size,
             state = state,
             animated = animated,
@@ -104,7 +113,7 @@ internal fun BotAvatar(
     }
 }
 
-/** `ChatAvatarView`: a room has no identity image, only the blue mascot. */
+/** Room chats use the PC-style two-person group outline icon. */
 @Composable
 internal fun ChatAvatar(
     chat: Chat,
@@ -123,13 +132,31 @@ internal fun ChatAvatar(
             contentDescription = contentDescription,
             modifier = modifier,
         )
-        is Chat.RoomChat -> MausAvatar(
-            color = "blue",
-            size = size,
-            state = state,
-            animated = animated,
-            modifier = modifier,
-        )
+        is Chat.RoomChat -> Box(
+            modifier = modifier.size(size),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+            Canvas(modifier = Modifier.size(size * 0.56f)) {
+                val w = this.size.width
+                val h = this.size.height
+                val stroke = Stroke(width = (w * 0.085f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
+                // Primary person head + shoulders
+                drawCircle(color = iconColor, radius = w * 0.16f, center = Offset(w * 0.38f, h * 0.30f), style = stroke)
+                val p1 = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.10f, h * 0.82f)
+                    cubicTo(w * 0.10f, h * 0.60f, w * 0.66f, h * 0.60f, w * 0.66f, h * 0.82f)
+                }
+                drawPath(p1, color = iconColor, style = stroke)
+                // Secondary person head + shoulder
+                drawCircle(color = iconColor, radius = w * 0.13f, center = Offset(w * 0.72f, h * 0.34f), style = stroke)
+                val p2 = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.68f, h * 0.62f)
+                    cubicTo(w * 0.84f, h * 0.63f, w * 0.92f, h * 0.72f, w * 0.92f, h * 0.82f)
+                }
+                drawPath(p2, color = iconColor, style = stroke)
+            }
+        }
     }
 }
 

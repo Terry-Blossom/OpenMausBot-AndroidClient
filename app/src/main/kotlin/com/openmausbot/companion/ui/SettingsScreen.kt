@@ -213,7 +213,6 @@ fun SettingsScreen(
                             pendingComputerRemoval = computer
                         }
                     }
-                    Footnote("Each computer is paired separately. Only the selected computer is active at a time.")
                 }
             }
 
@@ -249,12 +248,12 @@ fun SettingsScreen(
                         strings.connection,
                         NotificationPermissionController.statusText(notifications),
                     )
-                    SettingsButton(
-                        text = NotificationPermissionController.buttonText(notifications),
-                        enabled = NotificationPermissionController.buttonEnabled(notifications),
-                        onClick = environment.notifications::act,
-                    )
-                    Footnote(SettingsPolicy.NOTIFICATIONS_FOOTER)
+                    if (NotificationPermissionController.buttonEnabled(notifications)) {
+                        SettingsButton(
+                            text = NotificationPermissionController.buttonText(notifications),
+                            onClick = environment.notifications::act,
+                        )
+                    }
                 }
             }
 
@@ -266,16 +265,6 @@ fun SettingsScreen(
                         text = if (alwaysOnEnabled) strings.turnOff else strings.turnOn,
                         onClick = environment.onToggleAlwaysOn,
                     )
-                    Footnote(
-                        if (alwaysOnEnabled) {
-                            "OpenMausBot keeps a permanent notification while this is on, so scheduled " +
-                                "reminders and routine results reach you even with the app fully closed."
-                        } else {
-                            "Notifications only arrive while the app is open or was recently backgrounded. " +
-                                "Turn this on if you rely on scheduled routines to notify you later — it adds " +
-                                "a permanent low-priority notification and uses a little more battery."
-                        },
-                    )
                 }
             }
 
@@ -284,7 +273,6 @@ fun SettingsScreen(
                     SettingsRow(strings.activityDetail, activityDetail.label)
                     SettingsButton(strings.changeActivityDetail) { choosingActivity = true }
                     SettingsButton(strings.quickReplies) { editingQuickReplies = true }
-                    Footnote(activityDetail.caption)
                 }
             }
 
