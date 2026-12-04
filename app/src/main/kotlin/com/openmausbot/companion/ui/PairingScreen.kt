@@ -49,6 +49,7 @@ import com.openmausbot.companion.core.ServerPairingRetryError
 import com.openmausbot.companion.discovery.DiscoveredService
 import com.openmausbot.companion.discovery.DiscoveryState
 import com.openmausbot.companion.discovery.toConnection
+import com.openmausbot.companion.storage.AppLanguage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -264,12 +265,14 @@ fun PairingScreen(onCancel: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
+        val language by environment.chatPreferences.language.collectAsState()
+        val isJa = language == AppLanguage.JA
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Pair with a computer",
+                text = if (isJa) "コンピューターとペアリング" else "Pair with a computer",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -278,7 +281,7 @@ fun PairingScreen(onCancel: () -> Unit) {
             // the same place. Refused while a redemption is in flight, because a
             // credential that may already have reached the computer must not be
             // abandoned halfway (§6) — the port of `.disabled(!allowsNavigation)`.
-            TextButton(onClick = onCancel, enabled = !pairing) { Text("Not now") }
+            TextButton(onClick = onCancel, enabled = !pairing) { Text(if (isJa) "あとで" else "Not now") }
         }
 
         val selected = pending
@@ -306,12 +309,16 @@ fun PairingScreen(onCancel: () -> Unit) {
                 },
             )
         } else {
-            SetupSection(onScan = {
-                haptics.play(HapticCue.SELECT)
-                failure = null
-                showingScanner = true
-            })
+            SetupSection(
+                isJa = isJa,
+                onScan = {
+                    haptics.play(HapticCue.SELECT)
+                    failure = null
+                    showingScanner = true
+                },
+            )
             OtherWaysSection(
+                isJa = isJa,
                 expanded = showingOtherWays,
                 onToggle = {
                     haptics.play(HapticCue.SELECT)
@@ -375,6 +382,7 @@ fun PairingScreen(onCancel: () -> Unit) {
  */
 @Composable
 private fun OtherWaysSection(
+    isJa: Boolean = false,
     expanded: Boolean,
     onToggle: () -> Unit,
     content: @Composable () -> Unit,
@@ -386,7 +394,7 @@ private fun OtherWaysSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Other ways to connect",
+                    text = if (isJa) "その他の接続方法" else "Other ways to connect",
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Start,
                     fontWeight = FontWeight.SemiBold,
@@ -424,16 +432,26 @@ internal fun pairingFailureDisposition(
 }
 
 @Composable
-private fun SetupSection(onScan: () -> Unit) {
-    SectionCard(title = "On your computer") {
-        Text("1.  Open OpenMausBot → Settings → Phone", style = MaterialTheme.typography.bodyMedium)
-        Text("2.  Choose Set up a phone", style = MaterialTheme.typography.bodyMedium)
+private fun SetupSection(isJa: Boolean = false, onScan: () -> Unit) {
+    SectionCard(title = if (isJa) "コンピューター側での操作" else "On your computer") {
+        Text(
+            if (isJa) "1.  OpenMausBot → 設定 → デバイス を開く" else "1.  Open OpenMausBot → Settings → Phone",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            if (isJa) "2.  「スマートフォンを設定」を選ぶ" else "2.  Choose Set up a phone",
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
-            Text("Scan QR Code")
+            Text(if (isJa) "QR コードをスキャン" else "Scan QR Code")
         }
         Text(
-            text = "Scan the QR code, check the computer name, and confirm. The address and " +
-                "one-time credential are filled securely for you.",
+            text = if (isJa) {
+                "QR コードをスキャンしてコンピューター名を確認するだけで、アドレスと認証情報が安全に入力されます。"
+            } else {
+                "Scan the QR code, check the computer name, and confirm. The address and " +
+                    "one-time credential are filled securely for you."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = secondaryTint,
         )

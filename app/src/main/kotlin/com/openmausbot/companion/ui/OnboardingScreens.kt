@@ -1,6 +1,9 @@
 package com.openmausbot.companion.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,13 +31,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openmausbot.companion.storage.AppLanguage
 
 /**
  * The three first-run surfaces — the behavioural port of
@@ -85,26 +93,72 @@ object OnboardingCopy {
  * of it existing.
  */
 @Composable
+private fun OnboardingLanguagePicker(
+    selected: AppLanguage,
+    onSelect: (AppLanguage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppLanguage.entries.forEach { lang ->
+            val active = lang == selected
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (active) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                    .clickable { onSelect(lang) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = lang.displayName,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) MaterialTheme.colorScheme.onSurface else secondaryTint,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun WelcomeScreen(onConnect: () -> Unit, onSkip: () -> Unit) {
+    val prefs = LocalCompanion.current.chatPreferences
+    val language by prefs.language.collectAsState()
+    val isJa = language == AppLanguage.JA
     OnboardingLayout(
         actions = {
             Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
-                Text(OnboardingCopy.WELCOME_CONNECT)
+                Text(if (isJa) "コンピューターに接続" else OnboardingCopy.WELCOME_CONNECT)
             }
             TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
-                Text(OnboardingCopy.NOT_NOW)
+                Text(if (isJa) "あとで" else OnboardingCopy.NOT_NOW)
             }
         },
     ) {
+        OnboardingLanguagePicker(
+            selected = language,
+            onSelect = { prefs.setLanguage(it) },
+        )
+        Spacer(Modifier.height(4.dp))
         OnboardingHero(Icons.AutoMirrored.Filled.Send)
         Text(
-            text = OnboardingCopy.WELCOME_TITLE,
+            text = if (isJa) "ボットをいつでも手元に" else OnboardingCopy.WELCOME_TITLE,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
         )
         Text(
-            text = OnboardingCopy.WELCOME_SUBTITLE,
+            text = if (isJa) {
+                "スマートフォンからチャットを開き、承認や新しい依頼をすぐに送れます。"
+            } else {
+                OnboardingCopy.WELCOME_SUBTITLE
+            },
             style = MaterialTheme.typography.bodyLarge,
             color = secondaryTint,
             textAlign = TextAlign.Center,
@@ -112,18 +166,18 @@ fun WelcomeScreen(onConnect: () -> Unit, onSkip: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Benefit(
             icon = Icons.AutoMirrored.Filled.Send,
-            title = "Your chats, in your pocket",
-            detail = "Pick up the same conversations from your computer.",
+            title = if (isJa) "PCの会話をそのままポケットに" else "Your chats, in your pocket",
+            detail = if (isJa) "コンピューターで進めていた会話をそのまま続けられます。" else "Pick up the same conversations from your computer.",
         )
         Benefit(
             icon = Icons.Filled.CheckCircle,
-            title = "Respond when a bot needs you",
-            detail = "Review approvals without going back to your desk.",
+            title = if (isJa) "確認が必要なときにすぐ応答" else "Respond when a bot needs you",
+            detail = if (isJa) "デスクに戻らなくても承認リクエストを確認できます。" else "Review approvals without going back to your desk.",
         )
         Benefit(
             icon = Icons.Filled.Lock,
-            title = "Private by design",
-            detail = "You choose which trusted computer this phone connects to.",
+            title = if (isJa) "プライバシー重視の設計" else "Private by design",
+            detail = if (isJa) "信頼できる自分のコンピューターだけを選んで接続します。" else "You choose which trusted computer this phone connects to.",
         )
     }
 }
@@ -136,6 +190,9 @@ fun WelcomeScreen(onConnect: () -> Unit, onSkip: () -> Unit) {
  */
 @Composable
 fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
+    val prefs = LocalCompanion.current.chatPreferences
+    val language by prefs.language.collectAsState()
+    val isJa = language == AppLanguage.JA
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -148,9 +205,14 @@ fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f).padding(start = 10.dp),
             )
+            OnboardingLanguagePicker(
+                selected = language,
+                onSelect = { prefs.setLanguage(it) },
+                modifier = Modifier.padding(end = 6.dp),
+            )
             ChromeButton(
                 icon = Icons.Filled.Settings,
-                contentDescription = "Settings",
+                contentDescription = if (isJa) "設定" else "Settings",
                 onClick = onOpenSettings,
             )
         }
@@ -158,25 +220,33 @@ fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
         OnboardingLayout(
             actions = {
                 Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
-                    Text(OnboardingCopy.UNPAIRED_HOME_CONNECT)
+                    Text(if (isJa) "コンピューターに接続" else OnboardingCopy.UNPAIRED_HOME_CONNECT)
                 }
             },
         ) {
             OnboardingHero(Icons.Filled.Phone)
             Text(
-                text = OnboardingCopy.UNPAIRED_HOME_TITLE,
+                text = if (isJa) "準備ができたら接続しましょう" else OnboardingCopy.UNPAIRED_HOME_TITLE,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = OnboardingCopy.UNPAIRED_HOME_BODY,
+                text = if (isJa) {
+                    "このスマートフォンを OpenMausBot とペアリングすると、チャットやボットへの応答ができます。"
+                } else {
+                    OnboardingCopy.UNPAIRED_HOME_BODY
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = secondaryTint,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = OnboardingCopy.UNPAIRED_HOME_HINT,
+                text = if (isJa) {
+                    "PC側で「OpenMausBot → 設定 → デバイス」を開いてください。"
+                } else {
+                    OnboardingCopy.UNPAIRED_HOME_HINT
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = secondaryTint,
                 textAlign = TextAlign.Center,
@@ -200,6 +270,8 @@ fun NotificationOnboardingScreen(
     onEnable: () -> Unit,
     onSkip: () -> Unit,
 ) {
+    val language by LocalCompanion.current.chatPreferences.language.collectAsState()
+    val isJa = language == AppLanguage.JA
     OnboardingLayout(
         actions = {
             Button(
@@ -210,7 +282,7 @@ fun NotificationOnboardingScreen(
                 if (enabling) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(OnboardingCopy.NOTIFICATIONS_ENABLE)
+                    Text(if (isJa) "通知を有効にする" else OnboardingCopy.NOTIFICATIONS_ENABLE)
                 }
             }
             TextButton(
@@ -218,19 +290,23 @@ fun NotificationOnboardingScreen(
                 enabled = !enabling,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(OnboardingCopy.NOT_NOW)
+                Text(if (isJa) "あとで" else OnboardingCopy.NOT_NOW)
             }
         },
     ) {
         OnboardingHero(Icons.Filled.Notifications)
         Text(
-            text = OnboardingCopy.NOTIFICATIONS_TITLE,
+            text = if (isJa) "大事な更新を見逃さない" else OnboardingCopy.NOTIFICATIONS_TITLE,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
         )
         Text(
-            text = OnboardingCopy.NOTIFICATIONS_BODY,
+            text = if (isJa) {
+                "アプリが接続中またはバックグラウンド維持中に、ボットの完了や承認待ちをお知らせします。"
+            } else {
+                OnboardingCopy.NOTIFICATIONS_BODY
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = secondaryTint,
             textAlign = TextAlign.Center,
@@ -238,12 +314,12 @@ fun NotificationOnboardingScreen(
         Spacer(Modifier.height(6.dp))
         Benefit(
             icon = Icons.Filled.CheckCircle,
-            title = OnboardingCopy.NOTIFICATIONS_APPROVALS,
+            title = if (isJa) "あなたの承認を待っている操作" else OnboardingCopy.NOTIFICATIONS_APPROVALS,
             detail = null,
         )
         Benefit(
             icon = Icons.AutoMirrored.Filled.Send,
-            title = OnboardingCopy.NOTIFICATIONS_FINISHED,
+            title = if (isJa) "完了した作業と重要な更新" else OnboardingCopy.NOTIFICATIONS_FINISHED,
             detail = null,
         )
     }
