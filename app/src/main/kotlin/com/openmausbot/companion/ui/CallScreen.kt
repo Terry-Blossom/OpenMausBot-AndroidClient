@@ -102,19 +102,23 @@ internal fun CallScreen(bot: Bot, onDismiss: () -> Unit) {
         }
     }
 
-    DisposableEffect(current.id) {
+    DisposableEffect(current.id, phase) {
         val prevMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
         @Suppress("DEPRECATION")
         val prevSpeaker = audioManager?.isSpeakerphoneOn ?: false
-        audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
-        @Suppress("DEPRECATION")
-        audioManager?.isSpeakerphoneOn = speakerOn
+        runCatching {
+            audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
+            @Suppress("DEPRECATION")
+            audioManager?.isSpeakerphoneOn = speakerOn
+        }
         CallForegroundService.start(context, current.name)
         onDispose {
             CallForegroundService.stop(context)
-            audioManager?.mode = prevMode
-            @Suppress("DEPRECATION")
-            audioManager?.isSpeakerphoneOn = prevSpeaker
+            runCatching {
+                audioManager?.mode = prevMode
+                @Suppress("DEPRECATION")
+                audioManager?.isSpeakerphoneOn = prevSpeaker
+            }
         }
     }
 

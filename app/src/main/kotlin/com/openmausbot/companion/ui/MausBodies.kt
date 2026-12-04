@@ -300,6 +300,105 @@ internal object MausBodies {
             anchorY = 125.43f,
             anchorScale = 0.791f,
         ),
+        "obj-magnifier" to Body(
+            id = "obj-magnifier",
+            name = "Magnifier",
+            path =
+                """
+                M82 14C119.55536 14 150 44.44464 150 82C150 97.6 144.7 112.0 135.8 123.5C153.2 140.9 170.6 158.3
+                188 175.7C193.5 181.2 193.5 190.2 188 195.7C182.5 201.2 173.5 201.2 168 195.7C150.6 178.3 133.2 160.9
+                115.8 143.5C105.6 147.7 94.1 150 82 150C44.44464 150 14 119.55536 14 82C14 44.44464 44.44464 14 82 14Z
+                """,
+            fitScale = 1.08f,
+            fitTx = 0f,
+            fitTy = 0f,
+            left = 14f,
+            top = 14f,
+            right = 200f,
+            bottom = 200f,
+            anchorX = 88f,
+            anchorY = 88f,
+            anchorScale = 0.68f,
+        ),
+        "obj-camera" to Body(
+            id = "obj-camera",
+            name = "Camera",
+            path =
+                """
+                M64 32C74 20 84 20 100 20C116 20 126 20 136 32C146 42 158 44 172 44C187.46397 44 200 56.53603
+                200 72C200 102 200 132 200 162C200 177.46397 187.46397 190 172 190C124 190 76 190 28 190C12.53603
+                190 0 177.46397 0 162C0 132 0 102 0 72C0 56.53603 12.53603 44 28 44C42 44 54 42 64 32Z
+                """,
+            fitScale = 1.08f,
+            fitTx = 0f,
+            fitTy = 0f,
+            left = 0f,
+            top = 20f,
+            right = 216f,
+            bottom = 205f,
+            anchorX = 108f,
+            anchorY = 122f,
+            anchorScale = 0.72f,
+        ),
+        "obj-book" to Body(
+            id = "obj-book",
+            name = "Book",
+            path =
+                """
+                M24 30C52 24 80 30 100 44C120 30 148 24 176 30C189.25483 32.65097 200 44.74517 200 58C200 94
+                200 130 200 166C200 179.25483 188.0 189.5 174 186C146 179 120 183 100 194C80 183 54 179 26 186C12
+                189.5 0 179.25483 0 166C0 130 0 94 0 58C0 44.74517 10.74517 32.65097 24 30Z
+                """,
+            fitScale = 1.08f,
+            fitTx = 0f,
+            fitTy = 0f,
+            left = 0f,
+            top = 24f,
+            right = 216f,
+            bottom = 208f,
+            anchorX = 108f,
+            anchorY = 118f,
+            anchorScale = 0.72f,
+        ),
+        "obj-terminal" to Body(
+            id = "obj-terminal",
+            name = "Terminal",
+            path =
+                """
+                M28 24C76 24 124 24 172 24C187.46397 24 200 36.53603 200 52C200 84 200 116 200 148C200
+                163.46397 187.46397 176 172 176C124 176 76 176 28 176C12.53603 176 0 163.46397 0 148C0 116 0
+                84 0 52C0 36.53603 12.53603 24 28 24Z
+                """,
+            fitScale = 1.08f,
+            fitTx = 0f,
+            fitTy = 0f,
+            left = 0f,
+            top = 24f,
+            right = 216f,
+            bottom = 190f,
+            anchorX = 108f,
+            anchorY = 108f,
+            anchorScale = 0.72f,
+        ),
+        "obj-globe" to Body(
+            id = "obj-globe",
+            name = "Globe",
+            path =
+                """
+                M200 100C200 155.22847 155.22847 200 100 200C44.77153 200 0 155.22847 0 100C0 44.77153 44.77153 0
+                100 0C155.22847 0 200 44.77153 200 100Z
+                """,
+            fitScale = 1.142705f,
+            fitTx = 0f,
+            fitTy = 0f,
+            left = 0f,
+            top = 0f,
+            right = 228.541f,
+            bottom = 228.541f,
+            anchorX = 113.82f,
+            anchorY = 110.27f,
+            anchorScale = 0.791f,
+        ),
     )
 
     /**

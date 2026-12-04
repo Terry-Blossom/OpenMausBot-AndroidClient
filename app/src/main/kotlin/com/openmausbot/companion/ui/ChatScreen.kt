@@ -12,11 +12,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -31,9 +35,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +80,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
@@ -98,10 +109,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.AttachmentPolicy
+import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
@@ -114,8 +126,10 @@ import com.openmausbot.companion.core.PendingMessageAttachment
 import com.openmausbot.companion.core.QueuedSend
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
+import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.transcriptRows
+import com.openmausbot.companion.core.visibleTasks
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -143,6 +157,8 @@ fun ChatScreen(
     onBack: () -> Unit,
     onOpenComputer: (String) -> Unit,
     onOpenOverview: (String) -> Unit,
+    onOpenConnectedApps: () -> Unit = {},
+    onOpenRoutines: () -> Unit = {},
     /**
      * True while this conversation is still on the navigator stack (including
      * under Computer). Used on dispose to keep the in-memory draft across a
@@ -170,7 +186,18 @@ fun ChatScreen(
             // Resolve the owner without changing the task named by the destination.
             val resolved = (destination as? Destination.Thread)?.let { resolution.chat.target }
             LaunchedEffect(resolved) { if (resolved != null) onResolved(resolved) }
-            LoadedChat(resolution.chat, state, onBack, onOpenComputer, onOpenOverview, retainsDraft, onResolved, onOpenChat)
+            LoadedChat(
+                chat = resolution.chat,
+                state = state,
+                onBack = onBack,
+                onOpenComputer = onOpenComputer,
+                onOpenOverview = onOpenOverview,
+                onOpenConnectedApps = onOpenConnectedApps,
+                onOpenRoutines = onOpenRoutines,
+                retainsDraft = retainsDraft,
+                onSelectTask = onResolved,
+                onOpenChat = onOpenChat,
+            )
         }
     }
 }
@@ -200,6 +227,8 @@ private fun LoadedChat(
     onBack: () -> Unit,
     onOpenComputer: (String) -> Unit,
     onOpenOverview: (String) -> Unit,
+    onOpenConnectedApps: () -> Unit,
+    onOpenRoutines: () -> Unit,
     retainsDraft: (chatId: String) -> Boolean,
     onSelectTask: (ChatTarget) -> Unit,
     onOpenChat: (Chat) -> Unit,
@@ -252,6 +281,7 @@ private fun LoadedChat(
         }
     }
     var showingTasks by remember { mutableStateOf(false) }
+    var tabOverviewOpen by remember { mutableStateOf(false) }
     var creatingThread by remember(chatId) { mutableStateOf(false) }
     // Saveable: the profile form is a form, and a rotation must not throw away
     // what was typed into it — the sheet has to come back for that to matter.
@@ -774,14 +804,58 @@ private fun LoadedChat(
         onBack()
     }
 
-    BackHandler(enabled = showingPlus) { showingPlus = false }
+    BackHandler(enabled = tabOverviewOpen) { tabOverviewOpen = false }
+    BackHandler(enabled = !tabOverviewOpen && showingPlus) { showingPlus = false }
     // Back dismisses an open panel before it leaves the screen — the platform's
     // own gesture, applied to the HUD the way it already was to the + sheet.
-    BackHandler(enabled = !showingPlus && hudOpen) { closeHud() }
-    BackHandler(enabled = !showingPlus && !hudOpen) { leaveToRoster() }
+    BackHandler(enabled = !tabOverviewOpen && !showingPlus && hudOpen) { closeHud() }
+    BackHandler(enabled = !tabOverviewOpen && !showingPlus && !hudOpen) { leaveToRoster() }
+
+    val botTabs: List<BotTask> = remember(bot) {
+        if (bot == null) emptyList()
+        else bot.visibleTasks.ifEmpty {
+            listOf(
+                BotTask(
+                    threadId = bot.threadId,
+                    title = "Main",
+                    createdAt = bot.createdAt,
+                    busy = bot.busy,
+                    unread = bot.unread,
+                ),
+            )
+        }
+    }
+
+    fun switchToTab(targetThreadId: String) {
+        if (bot == null || targetThreadId == threadId) return
+        dictation.stop()
+        val targetBot = bot.forTask(targetThreadId) ?: bot
+        onSelectTask(Chat.BotChat(targetBot).target)
+    }
+
+    fun createNewTab() {
+        if (bot == null || creatingThread) return
+        creatingThread = true
+        scope.launch {
+            try {
+                val updatedBot = session.createTask(bot, title = null)
+                if (updatedBot != null) {
+                    val newest = updatedBot.visibleTasks.maxByOrNull { it.createdAt }
+                    val targetBot = newest?.let { updatedBot.forTask(it.threadId) } ?: updatedBot
+                    onSelectTask(Chat.BotChat(targetBot).target)
+                }
+            } finally {
+                creatingThread = false
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (tabOverviewOpen) Modifier.blur(18.dp) else Modifier),
+        ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -804,8 +878,8 @@ private fun LoadedChat(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        // Room for the floating face when scrolled to the top.
-                        top = HEADER_CLEARANCE,
+                        // Room for the floating face + browser tab strip when scrolled to the top.
+                        top = if (bot != null) TAB_HEADER_CLEARANCE else HEADER_CLEARANCE,
                         bottom = 12.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -944,6 +1018,31 @@ private fun LoadedChat(
                         .align(Alignment.TopCenter)
                         .widthIn(max = CHAT_CONTENT_MAX_WIDTH),
                 )
+
+                if (bot != null && botTabs.isNotEmpty()) {
+                    BrowserTabStrip(
+                        tabs = botTabs,
+                        activeThreadId = threadId,
+                        mainThreadId = bot.threadId,
+                        creating = creatingThread,
+                        onSelectTab = { switchToTab(it) },
+                        onLongPressTab = { tabOverviewOpen = true },
+                        onCloseTab = { tab ->
+                            scope.launch {
+                                session.deleteTask(tab, bot)
+                                if (tab.threadId == threadId) {
+                                    switchToTab(bot.threadId)
+                                }
+                            }
+                        },
+                        onNewTab = ::createNewTab,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .zIndex(2f)
+                            .widthIn(max = CHAT_CONTENT_MAX_WIDTH)
+                            .padding(top = 54.dp),
+                    )
+                }
             }
 
             Composer(
@@ -1056,6 +1155,33 @@ private fun LoadedChat(
                 onAction(it)
             },
         )
+
+        if (tabOverviewOpen && bot != null) {
+            TabOverviewOverlay(
+                tabs = botTabs,
+                activeThreadId = threadId,
+                mainThreadId = bot.threadId,
+                state = state,
+                creating = creatingThread,
+                onSelectTab = { targetId ->
+                    tabOverviewOpen = false
+                    switchToTab(targetId)
+                },
+                onCloseTab = { tab ->
+                    scope.launch {
+                        session.deleteTask(tab, bot)
+                        if (tab.threadId == threadId) {
+                            switchToTab(bot.threadId)
+                        }
+                    }
+                },
+                onNewTab = {
+                    tabOverviewOpen = false
+                    createNewTab()
+                },
+                onDismiss = { tabOverviewOpen = false },
+            )
+        }
     }
 
     if (showingTasks) {
@@ -1069,6 +1195,21 @@ private fun LoadedChat(
             onOpenOverview = {
                 onOpenOverview(it)
                 showingProfile = false
+            },
+            onOpenComputer = {
+                showingProfile = false
+                onOpenComputer(it)
+            },
+            onOpenConnectedApps = {
+                showingProfile = false
+                onOpenConnectedApps()
+            },
+            onOpenRoutines = {
+                showingProfile = false
+                onOpenRoutines()
+            },
+            onShare = {
+                share(scope, environment, threadId, ShareFormat.MARKDOWN)
             },
         )
     }
@@ -1123,6 +1264,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
 // transcript disappears into under it: ~90% of the page at the top, gone by
 // 126 dp, as measured on the reference.
 private val HEADER_CLEARANCE = 64.dp
+private val TAB_HEADER_CLEARANCE = 104.dp
 private val HEADER_FADE = 126.dp
 
 /**
@@ -1172,7 +1314,7 @@ private fun ChatHeader(
             BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.weight(1f)) {
-                NamePill(chat = chat, face = face, onOpen = if (chat.supportsTasks) onOpenThreads else onOpenProfile)
+                NamePill(chat = chat, face = face, onOpen = onOpenProfile)
             }
             Spacer(Modifier.width(8.dp))
             Box {
@@ -1222,16 +1364,15 @@ private fun BackPill(unreadElsewhere: Int, onBack: () -> Unit) {
  */
 @Composable
 private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
-    val hasThreads = chat.supportsTasks
     Row(
         modifier = Modifier
             .height(CHROME_BUTTON)
             .chromeCapsule()
             .pressable(
                 onClick = onOpen,
-                onClickLabel = if (hasThreads) "Switch thread" else "Open ${chat.name} chat options",
+                onClickLabel = "Open ${chat.name} profile",
             )
-            .padding(start = 9.dp, end = 12.dp),
+            .padding(start = 9.dp, end = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1243,24 +1384,246 @@ private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        val subtitle = if (hasThreads) chat.threadTitle else chat.subtitle
-        if (subtitle.isNotEmpty()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BrowserTabStrip(
+    tabs: List<BotTask>,
+    activeThreadId: String,
+    mainThreadId: String,
+    creating: Boolean,
+    onSelectTab: (String) -> Unit,
+    onLongPressTab: () -> Unit,
+    onCloseTab: (BotTask) -> Unit,
+    onNewTab: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_MARGIN),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(tabs, key = { it.threadId }) { tab ->
+            val isActive = tab.threadId == activeThreadId
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 1.08f else 1f,
+                animationSpec = tween(140),
+                label = "tab-scale",
             )
+            Row(
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
+                    )
+                    .border(
+                        width = if (isActive) 1.dp else androidx.compose.ui.unit.Dp.Hairline,
+                        color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else AppColors.hairline,
+                        shape = RoundedCornerShape(10.dp),
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelectTab(tab.threadId) },
+                            onLongClick = onLongPressTab,
+                        )
+                        .padding(
+                            start = 10.dp,
+                            end = if (tab.threadId != mainThreadId) 4.dp else 10.dp,
+                            top = 6.dp,
+                            bottom = 6.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (tab.unread == true && !isActive) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                    Text(
+                        text = tab.title.ifBlank { "Main" },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 140.dp),
+                    )
+                }
+                if (tab.threadId != mainThreadId) {
+                    Box(
+                        modifier = Modifier
+                            .clickable { onCloseTab(tab) }
+                            .padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close tab",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
         }
-        if (hasThreads) {
-            Icon(
-                imageVector = Icons.Filled.ArrowDropDown,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+        item(key = "new-tab") {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
+                    .border(androidx.compose.ui.unit.Dp.Hairline, AppColors.hairline, RoundedCornerShape(10.dp))
+                    .clickable(enabled = !creating, onClick = onNewTab),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (creating) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "New tab",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabOverviewOverlay(
+    tabs: List<BotTask>,
+    activeThreadId: String,
+    mainThreadId: String,
+    state: CompanionState,
+    creating: Boolean,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (BotTask) -> Unit,
+    onNewTab: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.48f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
             )
+            .systemBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "タブ一覧 (${tabs.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onNewTab, enabled = !creating) {
+                        Text("+ 新しいタブ", color = Color.White)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("閉じる", color = Color.White)
+                    }
+                }
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(tabs, key = { it.threadId }) { tab ->
+                    val isActive = tab.threadId == activeThreadId
+                    val preview = remember(state, tab.threadId) {
+                        state.visibleTranscript(tab.threadId).lastOrNull()?.text.orEmpty()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(128.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                width = if (isActive) 2.dp else androidx.compose.ui.unit.Dp.Hairline,
+                                color = if (isActive) MaterialTheme.colorScheme.primary else AppColors.hairline,
+                                shape = RoundedCornerShape(16.dp),
+                            )
+                            .clickable { onSelectTab(tab.threadId) }
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = tab.title.ifBlank { "Main" },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (tab.threadId != mainThreadId) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Close tab",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { onCloseTab(tab) },
+                                )
+                            }
+                        }
+                        Text(
+                            text = preview.ifBlank { "メッセージなし" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

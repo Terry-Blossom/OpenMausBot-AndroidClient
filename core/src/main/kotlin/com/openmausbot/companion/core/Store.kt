@@ -154,8 +154,8 @@ data class CompanionState(
                 it.chiefOfStaff != true && !isSidebarPinned(it) && sectionName(it.section) != null
             }
             val names = buildList {
-                (sectionBots.map(Bot::section) + sectionChiefs.map(Bot::section) +
-                    visibleChannels.map(Room::section)).forEach { raw ->
+                (sectionChiefs.map(Bot::section) + visibleChannels.map(Room::section) +
+                    sectionBots.map(Bot::section)).forEach { raw ->
                     sectionName(raw)?.takeIf { it !in this }?.let(::add)
                 }
             }

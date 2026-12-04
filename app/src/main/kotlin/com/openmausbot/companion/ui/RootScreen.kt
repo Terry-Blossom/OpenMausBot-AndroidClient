@@ -423,6 +423,8 @@ private fun PairedScreen(
             onBack = navigator::pop,
             onOpenComputer = { navigator.push(Destination.Computer(it)) },
             onOpenOverview = { navigator.push(Destination.Overview(it)) },
+            onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
+            onOpenRoutines = { navigator.push(Destination.Routines) },
             // Push Computer keeps the chat under the top; pop to roster does not.
             retainsDraft = navigator::retainsChatDraft,
             onOpenChat = navigator::open,

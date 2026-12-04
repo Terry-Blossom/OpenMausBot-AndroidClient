@@ -1,11 +1,14 @@
 package com.openmausbot.companion.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -13,13 +16,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -52,12 +61,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -91,7 +103,15 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AgentProfileSheet(bot: Bot, onDismiss: () -> Unit, onOpenOverview: (String) -> Unit) {
+internal fun AgentProfileSheet(
+    bot: Bot,
+    onDismiss: () -> Unit,
+    onOpenOverview: (String) -> Unit,
+    onOpenComputer: (String) -> Unit = {},
+    onOpenConnectedApps: () -> Unit = {},
+    onOpenRoutines: () -> Unit = {},
+    onShare: () -> Unit = {},
+) {
     val environment = LocalCompanion.current
     val session = environment.session
     val state by session.state.collectAsState()
@@ -117,6 +137,7 @@ internal fun AgentProfileSheet(bot: Bot, onDismiss: () -> Unit, onOpenOverview: 
     var config by remember { mutableStateOf<ConfigStatus?>(null) }
     var busy by remember { mutableStateOf(false) }
     var switchingEngine by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
 
     // The Model section. The draft survives rotation; the catalog is reloaded.
     var instances by remember { mutableStateOf<List<Instance>>(emptyList()) }
@@ -194,6 +215,179 @@ internal fun AgentProfileSheet(bot: Bot, onDismiss: () -> Unit, onOpenOverview: 
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        if (!editing) {
+            val isJa = environment.chatPreferences.language.collectAsState().value == com.openmausbot.companion.storage.AppLanguage.JA
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ChromeButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Back",
+                        onClick = onDismiss,
+                        size = 40.dp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChromeButton(
+                            icon = Icons.Filled.Share,
+                            contentDescription = "Share",
+                            onClick = onShare,
+                            size = 40.dp,
+                        )
+                        ChromeButton(
+                            icon = Icons.Filled.MoreVert,
+                            contentDescription = "Edit",
+                            onClick = { editing = true },
+                            size = 40.dp,
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BotAvatar(
+                        bot = current,
+                        size = 92.dp,
+                        state = MausState.IDLE,
+                        contentDescription = current.name,
+                    )
+                    Text(
+                        text = current.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { editing = true }
+                            .padding(horizontal = 18.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = if (isJa) "編集" else "Edit",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp)),
+                ) {
+                    ProfileNavRow(
+                        icon = Icons.Filled.Info,
+                        title = if (isJa) "ライブラリ" else "Library",
+                        trailing = null,
+                        onClick = { onOpenOverview(current.id) },
+                    )
+                    HorizontalDivider(color = AppColors.hairline)
+                    ProfileNavRow(
+                        iconPainter = painterResource(R.drawable.ic_display),
+                        title = if (isJa) "コンピューター" else "Computer",
+                        trailing = if (current.busy == true) "Working" else "Idle",
+                        onClick = {
+                            onDismiss()
+                            onOpenComputer(current.id)
+                        },
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isJa) "Botを設定" else "Bot Settings",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = secondaryTint,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp)),
+                    ) {
+                        ProfileNavRow(
+                            iconPainter = painterResource(R.drawable.ic_connect_apps),
+                            title = if (isJa) "アプリ連携" else "Connected Apps",
+                            trailing = null,
+                            onClick = {
+                                onDismiss()
+                                onOpenConnectedApps()
+                            },
+                        )
+                        HorizontalDivider(color = AppColors.hairline)
+                        ProfileNavRow(
+                            iconPainter = painterResource(R.drawable.ic_schedule),
+                            title = if (isJa) "ルーチン" else "Routines",
+                            trailing = null,
+                            onClick = {
+                                onDismiss()
+                                onOpenRoutines()
+                            },
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (isJa) "通知" else "Notifications",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Switch(
+                            checked = form.notifications,
+                            onCheckedChange = { next ->
+                                form = form.copy(notifications = next)
+                                scope.launch {
+                                    session.updateProfile(
+                                        BotProfilePatch(notifications = next),
+                                        forBot = current,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    Text(
+                        text = if (isJa) {
+                            "このBotが完了したとき、または対応を待っているときに通知"
+                        } else {
+                            "Notify when this bot finishes or is waiting for your response"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryTint,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+            return@ModalBottomSheet
+        }
+
         Box {
             Column(
                 modifier = Modifier
@@ -203,10 +397,10 @@ internal fun AgentProfileSheet(bot: Bot, onDismiss: () -> Unit, onOpenOverview: 
             ) {
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                     TextButton(
-                        onClick = onDismiss,
+                        onClick = { editing = false },
                         modifier = Modifier.align(Alignment.CenterStart),
                     ) {
-                        Text("Done")
+                        Text("Back")
                     }
                     Text(
                         text = "Bot settings",
@@ -834,3 +1028,56 @@ private val ProfileFormSaver = listSaver<ProfileForm, Any>(
         )
     },
 )
+
+@Composable
+private fun ProfileNavRow(
+    title: String,
+    trailing: String?,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+    iconPainter: androidx.compose.ui.graphics.painter.Painter? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        } else if (iconPainter != null) {
+            Icon(
+                painter = iconPainter,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.bodyMedium,
+                color = secondaryTint,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = secondaryTint,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
