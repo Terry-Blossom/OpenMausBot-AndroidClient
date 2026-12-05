@@ -100,6 +100,9 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
 
     val receipts = remember(runs) { RoutineRules.receipts(runs) }
 
+    val strings = LocalAppStrings.current
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -110,13 +113,13 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
         ) {
             HeaderBackButton(onBack)
             Text(
-                text = "Threads & Routines",
+                text = strings.threadsAndRoutines,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             ChromeButton(
                 icon = Icons.Filled.Add,
-                contentDescription = "New routine",
+                contentDescription = if (isJa) "新しいルーティン" else "New routine",
                 onClick = { editor = RoutineEditorTarget.new() },
                 size = 36.dp,
                 glyph = 18.dp,
@@ -156,7 +159,7 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
                 }
 
                 item(key = "routines-header") {
-                    SectionHeading("Routines")
+                    SectionHeading(strings.routinesLabel)
                 }
 
                 if (routines.isEmpty() && !loading) {
@@ -191,7 +194,7 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
                 }
 
                 item(key = "receipts-header") {
-                    SectionHeading("Run receipts")
+                    SectionHeading(if (isJa) "実行履歴" else "Run receipts")
                 }
 
                 if (receipts.isEmpty() && !loading) {
@@ -221,7 +224,10 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
                 }
 
                 item(key = "webhooks") {
-                    FormSection(header = "Webhooks", footer = RoutineRules.WEBHOOKS_FOOTER) {
+                    FormSection(
+                        header = if (isJa) "Webhook" else "Webhooks",
+                        footer = RoutineRules.WEBHOOKS_FOOTER,
+                    ) {
                         IconNote(text = RoutineRules.WEBHOOKS_LABEL, icon = Icons.Filled.Lock)
                     }
                 }
@@ -245,7 +251,7 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
     deleting?.let { routine ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete ${routine.name}?") },
+            title = { Text(if (isJa) "「${routine.name}」を削除しますか？" else "Delete ${routine.name}?") },
             text = { Text(RoutineRules.DELETE_MESSAGE) },
             confirmButton = {
                 TextButton(
@@ -256,11 +262,11 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
                         }
                     },
                 ) {
-                    Text("Delete routine", color = MaterialTheme.colorScheme.error)
+                    Text(if (isJa) "ルーティンを削除" else "Delete routine", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                TextButton(onClick = { deleting = null }) { Text(strings.cancel) }
             },
         )
     }
@@ -405,9 +411,12 @@ private fun RoutineRow(
                 size = 36.dp,
                 glyph = 18.dp,
             )
+            val strings = LocalAppStrings.current
+            val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                com.openmausbot.companion.storage.AppLanguage.JA
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
-                    text = { Text("Run now") },
+                    text = { Text(if (isJa) "今すぐ実行" else "Run now") },
                     onClick = {
                         menuOpen = false
                         onRunNow()
@@ -415,7 +424,7 @@ private fun RoutineRow(
                 )
                 if (canToggle) {
                     DropdownMenuItem(
-                        text = { Text(if (routine.enabled) "Pause" else "Resume") },
+                        text = { Text(if (routine.enabled) strings.pauseLabel else strings.resumeLabel) },
                         onClick = {
                             menuOpen = false
                             onToggle()
@@ -423,14 +432,14 @@ private fun RoutineRow(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Edit") },
+                    text = { Text(if (isJa) "編集" else "Edit") },
                     onClick = {
                         menuOpen = false
                         onEdit()
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(strings.delete, color = MaterialTheme.colorScheme.error) },
                     onClick = {
                         menuOpen = false
                         onDelete()
@@ -517,8 +526,10 @@ private fun RoutineRunRow(
                     )
                 }
                 NotificationTarget.from(run.botId, run.threadId)?.let { target ->
+                    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                        com.openmausbot.companion.storage.AppLanguage.JA
                     ActionRow(
-                        text = "Open thread",
+                        text = if (isJa) "スレッドを開く" else "Open thread",
                         icon = Icons.AutoMirrored.Filled.ExitToApp,
                         onClick = { onOpenTask(target) },
                     )

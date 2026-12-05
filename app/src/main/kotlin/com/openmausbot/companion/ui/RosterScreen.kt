@@ -258,7 +258,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 chat = summary.chat,
                 preview = summary.preview,
                 time = if (summary.lastActivity > 0) {
-                    RelativeStamp.list(summary.lastActivity, now, locale = Locale.getDefault())
+                    RelativeStamp.list(summary.lastActivity, now, locale = Locale.getDefault(), isJa = isJa)
                 } else {
                     ""
                 },
@@ -1047,11 +1047,14 @@ private val TOP_FADE = 96.dp
 private val BOTTOM_FADE = 64.dp
 
 /** What a search shows: the reference's filter chips, for what this app has. */
-internal enum class SearchFilter(val label: String) {
-    ALL("All"),
-    MESSAGES("Messages"),
-    BOTS("Bots"),
-    GROUPS("Groups"),
+internal enum class SearchFilter(val enLabel: String, val jaLabel: String) {
+    ALL("All", "すべて"),
+    MESSAGES("Messages", "メッセージ"),
+    BOTS("Bots", "ボット"),
+    GROUPS("Groups", "グループ"),
+    ;
+
+    fun label(isJa: Boolean): String = if (isJa) jaLabel else enLabel
 }
 
 /**
@@ -1077,6 +1080,8 @@ private fun EdgeFade(top: Boolean, height: Dp, modifier: Modifier = Modifier) {
 /** The chip row that replaces account and plus while searching. */
 @Composable
 private fun SearchChips(selected: SearchFilter, onSelect: (SearchFilter) -> Unit) {
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
@@ -1100,7 +1105,7 @@ private fun SearchChips(selected: SearchFilter, onSelect: (SearchFilter) -> Unit
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = filter.label,
+                    text = filter.label(isJa),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 )
@@ -1262,6 +1267,8 @@ private val PILL_HEIGHT = 43.dp
 @Composable
 private fun SearchHitRow(hit: SearchHit, onClick: () -> Unit) {
     val now = remember(hit.id) { System.currentTimeMillis() }
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1299,7 +1306,7 @@ private fun SearchHitRow(hit: SearchHit, onClick: () -> Unit) {
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = RelativeStamp.list(hit.at, now, locale = Locale.getDefault()),
+                    text = RelativeStamp.list(hit.at, now, locale = Locale.getDefault(), isJa = isJa),
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryTint,
                 )

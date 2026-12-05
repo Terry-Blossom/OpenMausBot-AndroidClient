@@ -35,6 +35,8 @@ import com.openmausbot.companion.ui.NotificationPermissionController
 import com.openmausbot.companion.ui.PermissionPreferences
 import com.openmausbot.companion.ui.PermissionRequests
 import com.openmausbot.companion.ui.PendingThreadNavigation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The single Activity. It owns the permission launchers and the one thing that
@@ -51,6 +53,8 @@ class MainActivity : ComponentActivity() {
 
     /** Notification tap → `(botId, threadId)`; delivered to the UI once. */
     private lateinit var notificationNavigation: PendingThreadNavigation
+    private val _pendingChiefCall = MutableStateFlow(false)
+    private val pendingChiefCall = _pendingChiefCall.asStateFlow()
 
     private lateinit var camera: CameraPermissionController
     private lateinit var mic: MicPermissionController
@@ -198,10 +202,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val pendingTarget by notificationNavigation.pending.collectAsState()
+            val chiefCallRequested by pendingChiefCall.collectAsState()
             CompositionLocalProvider(LocalCompanion provides environment) {
                 CompanionRoot(
                     pendingNotification = pendingTarget,
                     onPendingTargetConsumed = notificationNavigation::consume,
+                    pendingChiefCall = chiefCallRequested,
+                    onChiefCallConsumed = { _pendingChiefCall.value = false },
                 )
             }
         }
@@ -248,6 +255,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleIntent(intent: Intent?, fresh: Boolean = false) {
         if (intent == null) return
+        if (intent.action == ACTION_CALL_CHIEF_OF_STAFF) {
+            _pendingChiefCall.value = true
+            return
+        }
 
         // The extras deliberately stay on the Intent: PendingThreadNavigation
         // remembers what has already been opened, so a rotation before the
@@ -326,11 +337,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val STATE_CONSUMED_NOTIFICATION = "openmaus.consumedNotification"
+    companion object {
+        const val ACTION_CALL_CHIEF_OF_STAFF = "com.openmausbot.companion.action.CALL_CHIEF_OF_STAFF"
+        private const val STATE_CONSUMED_NOTIFICATION = "openmaus.consumedNotification"
 
         /** One key per tracked permission, so a second one needs no new plumbing. */
-        fun askedKey(permission: String): String =
+        private fun askedKey(permission: String): String =
             "${PermissionPreferences.ASKED_NOTIFICATIONS}:$permission"
     }
 }

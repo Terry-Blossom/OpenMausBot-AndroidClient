@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +105,18 @@ internal fun HomeHero(bot: Bot, face: MausState, chief: Boolean, onClick: () -> 
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .offset(x = 2.dp, y = (-4).dp),
+                )
+            }
+            if (bot.busy == true || bot.unread) {
+                val dotColor = if (bot.busy == true) AppColors.status.success else Color(0xFF116DD2)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-2).dp, y = 2.dp)
+                        .size(14.dp)
+                        .background(MaterialTheme.colorScheme.background, CircleShape)
+                        .padding(2.dp)
+                        .background(dotColor, CircleShape),
                 )
             }
         }
@@ -233,6 +246,9 @@ private val FOLDER_HEADER = 42.dp
  * changes.
  */
 @OptIn(ExperimentalFoundationApi::class)
+internal fun Chat.displayName(isJa: Boolean): String =
+    if (isJa && name.equals("Everyone", ignoreCase = true)) "全員" else name
+
 @Composable
 internal fun HomeRow(
     chat: Chat,
@@ -270,8 +286,10 @@ internal fun HomeRow(
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                    com.openmausbot.companion.storage.AppLanguage.JA
                 Text(
-                    text = chat.name,
+                    text = chat.displayName(isJa),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -314,10 +332,10 @@ internal fun HomeRow(
                 when {
                     chat.busy -> {
                         Spacer(Modifier.width(8.dp))
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.5.dp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .background(AppColors.status.success, CircleShape),
                         )
                     }
                     chat.unread -> {
@@ -325,7 +343,7 @@ internal fun HomeRow(
                         Box(
                             Modifier
                                 .size(10.dp)
-                                .background(MaterialTheme.colorScheme.tertiary, CircleShape),
+                                .background(Color(0xFF116DD2), CircleShape),
                         )
                     }
                 }

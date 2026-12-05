@@ -168,6 +168,7 @@ internal fun previewText(message: Message, isJa: Boolean = false): String = when
  */
 fun isActivityReceipt(message: Message): Boolean = when (message.kind) {
     Message.Kind.ACTIVITY, Message.Kind.DIGEST, Message.Kind.COMPACTION -> true
+    Message.Kind.OPTIONS -> message.card?.let { it.isPermission && !it.isPending } == true
     else -> false
 }
 

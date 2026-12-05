@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.ShortcutManagerCompat
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.Connection
@@ -354,6 +355,20 @@ fun SettingsScreen(
                         )
                     }
                     SettingsRow("OpenMausBot Android", "$versionName (${context.packageName})")
+                    if (ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+                        val isJa = language == AppLanguage.JA
+                        val bots by environment.session.state.collectAsState()
+                        val chiefName = bots.bots.firstOrNull { it.chiefOfStaff == true }?.name
+                        SettingsButton(
+                            text = if (isJa) {
+                                "ホーム画面に秘書への通話ショートカットを追加"
+                            } else {
+                                "Add Chief of Staff call shortcut"
+                            },
+                        ) {
+                            pinChiefCallShortcut(context, chiefName, isJa)
+                        }
+                    }
                     Footnote(
                         if (language == AppLanguage.JA) {
                             "モデルや API キー、音声・通話設定、端末のペアリング解除（無効化）はコンピューター側の OpenMausBot で管理します。"

@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
@@ -52,6 +53,7 @@ internal fun BotThreadRow(
      * The harness reports this out-of-band; the activity string never says
      * it, so the row derives it here rather than parsing activity. */
     queued: Boolean = false,
+    isJa: Boolean = false,
 ) {
     val runtime = task.runtimeLabel(queued)
     val snoozed = task.isSnoozed(now)
@@ -73,9 +75,14 @@ internal fun BotThreadRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val resolvedTitle = when {
+            task.title.isBlank() -> if (isJa) "無題" else "Untitled"
+            isJa && task.title.equals("Main", ignoreCase = true) -> "メイン"
+            else -> task.displayTitle
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
-                text = task.displayTitle,
+                text = resolvedTitle,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (task.unread == true) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (dimmed) secondaryTint else MaterialTheme.colorScheme.onSurface,

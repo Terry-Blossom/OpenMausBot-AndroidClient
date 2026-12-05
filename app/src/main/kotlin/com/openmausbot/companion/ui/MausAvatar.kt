@@ -93,6 +93,18 @@ internal fun MausAvatar(
         val w = (bounds.right - bounds.left).coerceAtLeast(1f)
         val h = (bounds.bottom - bounds.top).coerceAtLeast(1f)
         when {
+            color.equals("chrome", ignoreCase = true) && bodyColor == null -> {
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to Color.White,
+                        0.20f to Color(0xFFF1F4F7),
+                        0.55f to Color(0xFFAEB8C3),
+                        1f to Color(0xFF66717E),
+                    ),
+                    center = Offset(bounds.left + w * 0.34f, bounds.top + h * 0.26f),
+                    radius = max(w, h) * 0.90f,
+                )
+            }
             effectiveMaterial == "metallic" -> {
                 Brush.radialGradient(
                     colorStops = arrayOf(

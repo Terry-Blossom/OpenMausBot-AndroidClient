@@ -475,7 +475,8 @@ private fun TaskRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BotThreadRow(task, selected = current, modifier = Modifier.weight(1f), now = now, queued = queued)
+        val isJa = LocalAppStrings.current.mainLabel == "メイン"
+        BotThreadRow(task, selected = current, modifier = Modifier.weight(1f), now = now, queued = queued, isJa = isJa)
 
         val pinLabel = if (task.pinned == true) "Unpin" else "Pin"
         Text(

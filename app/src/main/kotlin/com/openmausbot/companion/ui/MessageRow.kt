@@ -955,15 +955,19 @@ private fun ActivityChip(
                     .background(tint, CircleShape),
             )
         }
+        val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+            com.openmausbot.companion.storage.AppLanguage.JA
         Text(
             text = tool.name,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             color = if (status == ActivityStatus.ERROR) tint else secondaryTint,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (ActivityReceipt.showsLabel(status)) {
             Text(
-                text = ActivityReceipt.label(status),
+                text = ActivityReceipt.label(status, isJa),
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 color = tint,

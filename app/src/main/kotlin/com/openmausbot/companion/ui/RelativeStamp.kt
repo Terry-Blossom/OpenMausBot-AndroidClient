@@ -22,15 +22,17 @@ object RelativeStamp {
         nowMillis: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
+        isJa: Boolean = false,
     ): String {
         if (atMillis <= 0) return ""
+        val effectiveLocale = if (isJa) Locale.JAPAN else locale
         val at = zoned(atMillis, zone)
         val now = zoned(nowMillis.toDouble(), zone)
         return when {
-            at.toLocalDate() == now.toLocalDate() -> time(atMillis, zone, locale)
-            at.toLocalDate() == now.toLocalDate().minusDays(1) -> "Yesterday"
-            at.isAfter(now.minusDays(6)) -> weekdayFormatter(locale).format(at)
-            else -> dateFormatter(locale).format(at)
+            at.toLocalDate() == now.toLocalDate() -> time(atMillis, zone, effectiveLocale)
+            at.toLocalDate() == now.toLocalDate().minusDays(1) -> if (isJa) "昨日" else "Yesterday"
+            at.isAfter(now.minusDays(6)) -> weekdayFormatter(effectiveLocale).format(at)
+            else -> dateFormatter(effectiveLocale).format(at)
         }
     }
 
@@ -40,14 +42,16 @@ object RelativeStamp {
         nowMillis: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
+        isJa: Boolean = false,
     ): String {
+        val effectiveLocale = if (isJa) Locale.JAPAN else locale
         val at = zoned(atMillis, zone)
         val now = zoned(nowMillis.toDouble(), zone)
-        val clock = time(atMillis, zone, locale)
+        val clock = time(atMillis, zone, effectiveLocale)
         return when {
-            at.toLocalDate() == now.toLocalDate() -> "Today $clock"
-            at.toLocalDate() == now.toLocalDate().minusDays(1) -> "Yesterday $clock"
-            else -> "${dateFormatter(locale).format(at)} $clock"
+            at.toLocalDate() == now.toLocalDate() -> if (isJa) "今日 $clock" else "Today $clock"
+            at.toLocalDate() == now.toLocalDate().minusDays(1) -> if (isJa) "昨日 $clock" else "Yesterday $clock"
+            else -> "${dateFormatter(effectiveLocale).format(at)} $clock"
         }
     }
 

@@ -40,7 +40,8 @@ class ChatPreferences(
     )
 
     private val _activityDetail = MutableStateFlow(
-        ActivityDetail.fromWire(prefs.getString(ACTIVITY_DETAIL, null)),
+        prefs.getString(ACTIVITY_DETAIL, null)?.let(ActivityDetail::fromWire)
+            ?: ActivityDetail.HIDDEN,
     )
     val activityDetail: StateFlow<ActivityDetail> = _activityDetail.asStateFlow()
 

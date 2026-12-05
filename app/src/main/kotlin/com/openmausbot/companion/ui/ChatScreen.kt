@@ -291,6 +291,9 @@ private fun LoadedChat(
     // teardown of the audio session any better than a phone call would.
     val callController = LocalCallController.current
     val showingCall = callController?.activeBot != null
+    val isJa = environment.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    val strings = LocalAppStrings.current
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -818,7 +821,7 @@ private fun LoadedChat(
             listOf(
                 BotTask(
                     threadId = bot.threadId,
-                    title = "Main",
+                    title = strings.mainLabel,
                     createdAt = bot.createdAt,
                     busy = bot.busy,
                     unread = bot.unread,
@@ -928,6 +931,7 @@ private fun LoadedChat(
                                         message.at,
                                         System.currentTimeMillis(),
                                         locale = Locale.getDefault(),
+                                        isJa = isJa,
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = secondaryTint,
@@ -1293,16 +1297,20 @@ private fun ChatHeader(
     modifier: Modifier = Modifier,
 ) {
     val page = MaterialTheme.colorScheme.background
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    val strings = LocalAppStrings.current
     var menuOpen by remember { mutableStateOf(false) }
     val isBot = chat is Chat.BotChat
+    val displayChatName = chat.displayName(isJa)
     val menu = buildList {
-        if (isBot) add(MenuItem("View profile", Icons.Filled.Person, onClick = onOpenProfile))
-        else add(MenuItem("Chat options", Icons.Filled.MoreVert, onClick = onOpenProfile))
-        if (chat.supportsTasks) add(MenuItem("Threads", Icons.AutoMirrored.Filled.List, onClick = onOpenThreads))
+        if (isBot) add(MenuItem(if (isJa) "プロフィールを見る" else "View profile", Icons.Filled.Person, onClick = onOpenProfile))
+        else add(MenuItem(if (isJa) "チャット設定" else "Chat options", Icons.Filled.MoreVert, onClick = onOpenProfile))
+        if (chat.supportsTasks) add(MenuItem(strings.threadsLabel, Icons.AutoMirrored.Filled.List, onClick = onOpenThreads))
         // The computer is a bot idea; a room has none (§12). So is a call.
         if (isBot) {
-            add(MenuItem("Call ${chat.name}", Icons.Filled.Call, onClick = onCall))
-            add(MenuItem("Watch computer", ImageVector.vectorResource(R.drawable.ic_display), onClick = onWatchComputer))
+            add(MenuItem(if (isJa) "$displayChatName に電話" else "Call $displayChatName", Icons.Filled.Call, onClick = onCall))
+            add(MenuItem(if (isJa) "コンピューターを見る" else "Watch computer", ImageVector.vectorResource(R.drawable.ic_display), onClick = onWatchComputer))
         }
     }
     Box(modifier = modifier.fillMaxWidth()) {
@@ -1319,15 +1327,15 @@ private fun ChatHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Box(modifier = Modifier.weight(1f)) {
                 NamePill(chat = chat, face = face, onOpen = onOpenProfile)
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Box {
                 ChromeButton(
                     icon = Icons.Filled.MoreVert,
-                    contentDescription = "More",
+                    contentDescription = strings.moreLabel,
                     onClick = { menuOpen = true },
                     size = CHROME_BUTTON,
                     modifier = Modifier.graphicsLayer { rotationZ = 90f },
@@ -1371,22 +1379,25 @@ private fun BackPill(unreadElsewhere: Int, onBack: () -> Unit) {
  */
 @Composable
 private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    val displayName = chat.displayName(isJa)
     Row(
         modifier = Modifier
             .height(CHROME_BUTTON)
             .chromeCapsule()
             .pressable(
                 onClick = onOpen,
-                onClickLabel = "Open ${chat.name} profile",
+                onClickLabel = if (isJa) "$displayName のプロフィールを開く" else "Open $displayName profile",
             )
-            .padding(start = 9.dp, end = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = 7.dp, end = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(chat = chat, size = 26.dp, state = face, animated = false)
+        ChatAvatar(chat = chat, size = 24.dp, state = face, animated = false)
         Text(
-            text = chat.name,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            text = displayName,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),

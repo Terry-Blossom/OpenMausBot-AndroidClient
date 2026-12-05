@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.openmausbot.companion.core.Bot
@@ -71,6 +72,8 @@ import kotlinx.coroutines.launch
 fun CompanionRoot(
     pendingNotification: NotificationTarget?,
     onPendingTargetConsumed: (NotificationTarget) -> Unit,
+    pendingChiefCall: Boolean = false,
+    onChiefCallConsumed: () -> Unit = {},
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
@@ -289,6 +292,8 @@ fun CompanionRoot(
                             PairedScreen(
                                 resolution = resolution,
                                 bondGeneration = bondGeneration,
+                                pendingChiefCall = pendingChiefCall,
+                                onChiefCallConsumed = onChiefCallConsumed,
                                 onCommit = { held, navigator ->
                                     tapCoordinator.commit(held, navigator, onPendingTargetConsumed)
                                 },
@@ -388,10 +393,38 @@ internal val LocalCallController = staticCompositionLocalOf<CallController?> { n
 private fun PairedScreen(
     resolution: NotificationTapCoordinator.Resolution?,
     bondGeneration: Int,
+    pendingChiefCall: Boolean = false,
+    onChiefCallConsumed: () -> Unit = {},
     onCommit: (NotificationTapCoordinator.Resolution, CompanionNavigator) -> Unit,
 ) {
     val navigator = rememberCompanionNavigator(bondGeneration)
     val callController = remember { CallController() }
+    val session = LocalCompanion.current.session
+    val state by session.state.collectAsState()
+    val context = LocalContext.current
+    val language by LocalCompanion.current.chatPreferences.language.collectAsState()
+    val chiefBot = state.bots.firstOrNull { it.chiefOfStaff == true }
+
+    LaunchedEffect(chiefBot?.name, language) {
+        updateChiefCallShortcut(
+            context = context,
+            chiefName = chiefBot?.name,
+            isJa = language == com.openmausbot.companion.storage.AppLanguage.JA,
+        )
+    }
+
+    LaunchedEffect(pendingChiefCall, state.bots) {
+        if (!pendingChiefCall) return@LaunchedEffect
+        val chief = state.bots.firstOrNull { it.chiefOfStaff == true }
+            ?: state.bots.firstOrNull { it.hidden != true }
+            ?: return@LaunchedEffect
+        onChiefCallConsumed()
+        if (callController.activeBot != null) {
+            callController.expand()
+        } else {
+            callController.start(chief)
+        }
+    }
 
     // Session already resolved the exact task; the coordinator records the
     // stack and consumes in one commit — keyed on generation so a superseded
