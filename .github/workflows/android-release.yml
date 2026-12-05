@@ -48,6 +48,9 @@ jobs:
             echo "TAG_NAME=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
           fi
 
+      - name: Run unit tests
+        run: chmod +x gradlew && ./gradlew :core:test :app:testDebugUnitTest --no-daemon
+
       - name: Decode Android signing keystore (if configured)
         env:
           SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
@@ -58,9 +61,6 @@ jobs:
           else
             echo "::warning::SIGNING_KEY_BASE64 secret is not set; building unsigned release APK."
           fi
-
-      - name: Run unit tests
-        run: chmod +x gradlew && ./gradlew :core:test :app:testDebugUnitTest --no-daemon
 
       - name: Build Release APK
         env:
