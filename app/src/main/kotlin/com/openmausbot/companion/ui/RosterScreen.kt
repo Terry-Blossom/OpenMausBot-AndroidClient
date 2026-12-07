@@ -442,7 +442,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
 
                     // General rooms (e.g. Everyone) directly below pinned tiles.
                     val generalChannels = (state.unsectionedChannels + state.botChats).mapNotNull { summariesById[it.id] }
-                    val hasEveryone = state.rooms.any { it.name.equals("Everyone", ignoreCase = true) }
+                    val hasEveryone = state.rooms.any { it.isEveryoneRoom() }
                     val visibleBotIds = state.bots.filter { it.hidden != true }.map { it.id }
                     if (!hasEveryone && visibleBotIds.size >= 2) {
                         item(key = "virtual-everyone") {
@@ -471,7 +471,10 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                         creatingEveryone = true
                                         scope.launch {
                                             try {
-                                                session.createRoom("Everyone", visibleBotIds)?.let { created ->
+                                                session.createRoom(
+                                                    if (strings.isJa) "全員" else "Everyone",
+                                                    visibleBotIds,
+                                                )?.let { created ->
                                                     navigator.open(Chat.RoomChat(created))
                                                 }
                                             } finally {
@@ -1022,6 +1025,15 @@ private fun PinnedBotTile(
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }
+            val tileStatus = botVisualStatus(busy = bot.busy == true, unread = bot.unread)
+            if (tileStatus != BotVisualStatus.IDLE) {
+                BotStatusBadge(
+                    status = tileStatus,
+                    size = 12.dp,
+                    ringColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
         }
         Text(
             text = bot.name,
@@ -1327,12 +1339,13 @@ private fun SearchHitRow(hit: SearchHit, onClick: () -> Unit) {
 fun StatusBanner() {
     val session = LocalCompanion.current.session
     val status by session.status.collectAsState()
+    val isJa = LocalAppStrings.current.isJa
     val banner: Pair<String, Color>? = when (val current = status) {
         Session.Status.Live, Session.Status.Unpaired -> null
-        Session.Status.Connecting -> "Connecting…" to secondaryTint
-        is Session.Status.Offline -> current.message to Color(MausPalette.argb("orange"))
+        Session.Status.Connecting -> (if (isJa) "接続中…" else "Connecting…") to secondaryTint
+        is Session.Status.Offline -> current.message to AppColors.status.warning
         Session.Status.Unauthorized ->
-            "This phone was unpaired on the computer." to MaterialTheme.colorScheme.error
+            (if (isJa) "コンピューター側でこのスマートフォンのペアリングが解除されました。" else "This phone was unpaired on the computer.") to MaterialTheme.colorScheme.error
     }
     val (text, tint) = banner ?: return
     Text(

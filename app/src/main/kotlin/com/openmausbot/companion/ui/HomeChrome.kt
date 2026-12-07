@@ -55,6 +55,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.Room
 
 /*
  * The home screen's pieces, at the reference's measurements
@@ -107,16 +108,15 @@ internal fun HomeHero(bot: Bot, face: MausState, chief: Boolean, onClick: () -> 
                         .offset(x = 2.dp, y = (-4).dp),
                 )
             }
-            if (bot.busy == true || bot.unread) {
-                val dotColor = if (bot.busy == true) AppColors.status.success else Color(0xFF116DD2)
-                Box(
+            val heroStatus = botVisualStatus(busy = bot.busy == true, unread = bot.unread)
+            if (heroStatus != BotVisualStatus.IDLE) {
+                BotStatusBadge(
+                    status = heroStatus,
+                    size = 14.dp,
+                    ringColor = MaterialTheme.colorScheme.background,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = (-2).dp, y = 2.dp)
-                        .size(14.dp)
-                        .background(MaterialTheme.colorScheme.background, CircleShape)
-                        .padding(2.dp)
-                        .background(dotColor, CircleShape),
+                        .offset(x = (-2).dp, y = 2.dp),
                 )
             }
         }
@@ -143,7 +143,7 @@ internal fun CrownBadge(
             .size(size)
             .background(ringColor, CircleShape)
             .padding(2.dp)
-            .background(Color(0xFFE59A1A), CircleShape),
+            .background(AppColors.status.crown, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(size * 0.56f)) {
@@ -246,8 +246,16 @@ private val FOLDER_HEADER = 42.dp
  * changes.
  */
 @OptIn(ExperimentalFoundationApi::class)
+internal fun Room.isEveryoneRoom(): Boolean =
+    name.equals("Everyone", ignoreCase = true) || name == "全員" || id == "default-group:team"
+
+internal fun Chat.isEveryoneRoom(): Boolean = when (this) {
+    is Chat.RoomChat -> room.isEveryoneRoom()
+    is Chat.BotChat -> false
+}
+
 internal fun Chat.displayName(isJa: Boolean): String =
-    if (isJa && name.equals("Everyone", ignoreCase = true)) "全員" else name
+    if (isEveryoneRoom()) (if (isJa) "全員" else "Everyone") else name
 
 @Composable
 internal fun HomeRow(
@@ -286,10 +294,8 @@ internal fun HomeRow(
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
-                    com.openmausbot.companion.storage.AppLanguage.JA
                 Text(
-                    text = chat.displayName(isJa),
+                    text = chat.displayName(strings.isJa),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -329,23 +335,10 @@ internal fun HomeRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                when {
-                    chat.busy -> {
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier
-                                .size(10.dp)
-                                .background(AppColors.status.success, CircleShape),
-                        )
-                    }
-                    chat.unread -> {
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier
-                                .size(10.dp)
-                                .background(Color(0xFF116DD2), CircleShape),
-                        )
-                    }
+                val rowStatus = botVisualStatus(busy = chat.busy, unread = chat.unread)
+                if (rowStatus != BotVisualStatus.IDLE) {
+                    Spacer(Modifier.width(8.dp))
+                    BotStatusBadge(status = rowStatus, size = 10.dp)
                 }
             }
         }

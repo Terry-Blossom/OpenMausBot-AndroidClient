@@ -10,10 +10,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDirection
 import com.openmausbot.companion.R
 
@@ -135,6 +137,14 @@ data class StatusColors(
     val onWarning: Color,
     val warningContainer: Color,
     val onWarningContainer: Color,
+    val info: Color,
+    val crown: Color,
+    val hairline: Color,
+    val cmdComputer: Color,
+    val cmdTasks: Color,
+    val cmdDiff: Color,
+    val cmdRetry: Color,
+    val cmdSteer: Color,
 )
 
 private val LightStatusColors = StatusColors(
@@ -146,6 +156,14 @@ private val LightStatusColors = StatusColors(
     onWarning = Color(0xFFFFFFFF),
     warningContainer = Color(0xFFFFE8D6),
     onWarningContainer = Color(0xFF4A1A00),
+    info = Color(0xFF116DD2),
+    crown = Color(0xFFD48806),
+    hairline = Color(0xFFD9D9DE),
+    cmdComputer = Color(0xFF0284C7),
+    cmdTasks = Color(0xFF9333EA),
+    cmdDiff = Color(0xFF16A34A),
+    cmdRetry = Color(0xFFCA8A04),
+    cmdSteer = Color(0xFFEA580C),
 )
 
 private val DarkStatusColors = StatusColors(
@@ -157,6 +175,14 @@ private val DarkStatusColors = StatusColors(
     onWarning = Color(0xFF000000),
     warningContainer = Color(0xFF4A2E00),
     onWarningContainer = Color(0xFFFFE2B8),
+    info = Color(0xFF1084FE),
+    crown = Color(0xFFE59A1A),
+    hairline = Color(0xFF4B4B4D),
+    cmdComputer = Color(0xFF38BDF8),
+    cmdTasks = Color(0xFFA855F7),
+    cmdDiff = Color(0xFF22C55E),
+    cmdRetry = Color(0xFFEAB308),
+    cmdSteer = Color(0xFFF97316),
 )
 
 private val LocalStatusColors = staticCompositionLocalOf { LightStatusColors }
@@ -229,7 +255,15 @@ private val GeistFontFamily = FontFamily(
 )
 
 private fun TextStyle.readingFromContent(): TextStyle =
-    copy(fontFamily = GeistFontFamily, textDirection = TextDirection.ContentOrLtr)
+    copy(
+        fontFamily = GeistFontFamily,
+        textDirection = TextDirection.ContentOrLtr,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+        ),
+    )
 
 private val ContentDirectedTypography: Typography = Typography().run {
     copy(

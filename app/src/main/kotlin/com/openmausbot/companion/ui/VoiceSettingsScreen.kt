@@ -117,7 +117,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
-            Text("Voice", style = MaterialTheme.typography.titleMedium)
+            Text(if (LocalAppStrings.current.isJa) "音声" else "Voice", style = MaterialTheme.typography.titleMedium)
         }
         Column(
             modifier = Modifier
@@ -131,7 +131,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit) {
                 Text(VoiceSettingsRules.HEADER.uppercase(), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
                 HorizontalDivider()
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Status", style = MaterialTheme.typography.bodyMedium, color = secondaryTint, modifier = Modifier.weight(1f))
+                    Text(if (LocalAppStrings.current.isJa) "ステータス" else "Status", style = MaterialTheme.typography.bodyMedium, color = secondaryTint, modifier = Modifier.weight(1f))
                     val text = VoiceSettingsRules.statusText(status)
                     if (text == null) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -159,7 +159,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit) {
                     OutlinedTextField(
                         value = key,
                         onValueChange = { key = it },
-                        label = { Text("ElevenLabs API key") },
+                        label = { Text(if (LocalAppStrings.current.isJa) "ElevenLabs API キー" else "ElevenLabs API key") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

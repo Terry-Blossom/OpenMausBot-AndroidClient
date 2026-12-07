@@ -71,7 +71,7 @@ private val releaseKeystore: java.io.File? = when {
 // The one line to edit at a release. `versionCode` is derived from it below, so
 // there is no second number to bump and no way to build a new version under a
 // code the Play Store has already accepted.
-private val appVersionName = (project.findProperty("versionName") as String?)?.takeIf(String::isNotBlank) ?: "0.7.2"
+private val appVersionName = (project.findProperty("versionName") as String?)?.takeIf(String::isNotBlank) ?: "0.8.0"
 
 // Play orders uploads by `versionCode` alone and refuses one it has already
 // seen, so the code has to rise whenever the name does — and rise in the
@@ -164,10 +164,12 @@ android {
             // failure mode shows up in a unit test, and a minified APK that
             // launches proves nothing. Until someone does that work, `false` is
             // the tested state and ~34 MB is its price.
-            isMinifyEnabled = false
-            // Resource shrinking is R8's, and AGP rejects the build if it is
-            // turned on while the line above is false.
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 

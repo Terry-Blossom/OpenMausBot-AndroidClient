@@ -11,10 +11,15 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -204,6 +209,20 @@ fun CompanionRoot(
     LaunchedEffect(pendingNotification, status, restoreState) {
         val target = pendingNotification ?: return@LaunchedEffect
         tapCoordinator.onPending(session, target, onPendingTargetConsumed)
+    }
+
+    val rootContext = LocalContext.current
+    val rootIsJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    LaunchedEffect(pendingChiefCall, route) {
+        if (pendingChiefCall && route != OnboardingRoute.CHATS) {
+            android.widget.Toast.makeText(
+                rootContext,
+                if (rootIsJa) "音声通話を開始するにはコンピューターとペアリングしてください" else "Pair with a computer to start a voice call",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+            onChiefCallConsumed()
+        }
     }
 
     CompanionTheme {
@@ -401,6 +420,7 @@ private fun PairedScreen(
     val callController = remember { CallController() }
     val session = LocalCompanion.current.session
     val state by session.state.collectAsState()
+    val status by session.status.collectAsState()
     val context = LocalContext.current
     val language by LocalCompanion.current.chatPreferences.language.collectAsState()
     val chiefBot = state.bots.firstOrNull { it.chiefOfStaff == true }
@@ -413,11 +433,22 @@ private fun PairedScreen(
         )
     }
 
-    LaunchedEffect(pendingChiefCall, state.bots) {
+    LaunchedEffect(pendingChiefCall, state.bots, status) {
         if (!pendingChiefCall) return@LaunchedEffect
         val chief = state.bots.firstOrNull { it.chiefOfStaff == true }
             ?: state.bots.firstOrNull { it.hidden != true }
-            ?: return@LaunchedEffect
+        if (chief == null) {
+            if (status !is Session.Status.Connecting && status !is Session.Status.Live) {
+                val isJa = language == com.openmausbot.companion.storage.AppLanguage.JA
+                android.widget.Toast.makeText(
+                    context,
+                    if (isJa) "オフラインのため音声通話を開始できません" else "Connect to your computer to start a voice call",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                onChiefCallConsumed()
+            }
+            return@LaunchedEffect
+        }
         onChiefCallConsumed()
         if (callController.activeBot != null) {
             callController.expand()
@@ -437,7 +468,43 @@ private fun PairedScreen(
     BackHandler(enabled = navigator.canGoBack) { navigator.pop() }
 
     CompositionLocalProvider(LocalCallController provides callController) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWideTwoPane = maxWidth >= 840.dp
+            val topDestination = navigator.stack.last()
+            val showTwoPane = isWideTwoPane &&
+                (topDestination is Destination.Roster || topDestination is Destination.Conversation)
+            if (showTwoPane) {
+                val activeConversation = topDestination as? Destination.Conversation
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.width(340.dp).fillMaxHeight()) {
+                        RosterScreen(navigator)
+                    }
+                    VerticalDivider()
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        if (activeConversation != null) {
+                            ChatScreen(
+                                destination = activeConversation,
+                                onResolved = { target ->
+                                    navigator.selectTask(activeConversation, target)
+                                },
+                                onBack = navigator::pop,
+                                onOpenComputer = { navigator.push(Destination.Computer(it)) },
+                                onOpenOverview = { navigator.push(Destination.Overview(it)) },
+                                onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
+                                onOpenRoutines = { navigator.push(Destination.Routines) },
+                                retainsDraft = navigator::retainsChatDraft,
+                                onOpenChat = navigator::open,
+                            )
+                        } else {
+                            val isJa = LocalAppStrings.current.isJa
+                            EmptyState(
+                                title = if (isJa) "会話を選択" else "Select a conversation",
+                                description = if (isJa) "左の一覧からボットまたはグループを選ぶとここにチャットが表示されます。" else "Choose a bot or group from the list on the left to start chatting.",
+                            )
+                        }
+                    }
+                }
+            } else {
             AnimatedContent(
         targetState = navigator.stack,
         contentKey = { stack -> stack.size to stack.last().transitionKey },
@@ -495,6 +562,7 @@ private fun PairedScreen(
         )
     }
     }
+            }
             callController.activeBot?.let { callBot ->
                 CallScreen(
                     bot = callBot,
@@ -512,9 +580,10 @@ private fun PairedScreen(
 private fun ActionErrorDialog(session: Session) {
     val message by session.actionErrorFlow.collectAsState()
     val text = message ?: return
+    val isJa = LocalAppStrings.current.isJa
     AlertDialog(
         onDismissRequest = { session.actionError = null },
-        title = { Text("Something went wrong") },
+        title = { Text(if (isJa) "エラーが発生しました" else "Something went wrong") },
         text = { Text(text) },
         confirmButton = {
             TextButton(onClick = { session.actionError = null }) { Text("OK") }
@@ -529,13 +598,14 @@ private fun ActionErrorDialog(session: Session) {
  */
 @Composable
 private fun UnpairedScreen(onPairAgain: () -> Unit, onChooseAnother: (() -> Unit)? = null) {
+    val isJa = LocalAppStrings.current.isJa
     EmptyState(
-        title = "This phone was unpaired",
-        description = "It was removed from the computer's Phone settings, or the pairing was reset.",
+        title = if (isJa) "ペアリングが解除されました" else "This phone was unpaired",
+        description = if (isJa) "コンピューター側のデバイス設定から削除されたか、ペアリングがリセットされました。" else "It was removed from the computer's Phone settings, or the pairing was reset.",
     ) {
-        Button(onClick = onPairAgain) { Text("Pair again") }
+        Button(onClick = onPairAgain) { Text(if (isJa) "再ペアリング" else "Pair again") }
         onChooseAnother?.let { choose ->
-            TextButton(onClick = choose) { Text("Use another computer") }
+            TextButton(onClick = choose) { Text(if (isJa) "別のコンピューターを使用" else "Use another computer") }
         }
     }
 }

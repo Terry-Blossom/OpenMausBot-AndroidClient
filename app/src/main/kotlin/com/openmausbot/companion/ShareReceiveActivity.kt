@@ -1,18 +1,15 @@
 package com.openmausbot.companion
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import com.openmausbot.companion.sharing.ShareHandoff
 import com.openmausbot.companion.sharing.ShareInbox
 import com.openmausbot.companion.sharing.ShareItemLoader
 import com.openmausbot.companion.sharing.SharePayload
 import com.openmausbot.companion.ui.ShareLoadException
 import com.openmausbot.companion.ui.SharePolicy
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
@@ -24,17 +21,13 @@ import kotlinx.coroutines.launch
  * pairing trampoline uses, so shared files never become the launching Intent
  * the system keeps for the root of the main task.
  */
-class ShareReceiveActivity : Activity() {
-
-    // Cancelled in onDestroy so a destroyed trampoline cannot keep copying
-    // (or offer()) against a newer ShareReceiveActivity that wiped the inbox.
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+class ShareReceiveActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as OpenMausApp
         // Stay alive until the inbox copy finishes; URI grants die with this record.
-        scope.launch {
+        lifecycleScope.launch {
             ShareHandoff.run(
                 copy = {
                     try {
@@ -58,10 +51,5 @@ class ShareReceiveActivity : Activity() {
                 deliver = app.shareInbox::offer,
             )
         }
-    }
-
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
     }
 }

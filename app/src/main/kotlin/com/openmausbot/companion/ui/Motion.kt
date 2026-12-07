@@ -115,5 +115,4 @@ internal fun Modifier.pressable(
  * dark page. Light is provisional until the reference is sampled in light mode.
  */
 internal val AppColors.hairline: Color
-    @Composable get() =
-        if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF4B4B4D) else Color(0xFFD9D9DE)
+    @Composable get() = AppColors.status.hairline

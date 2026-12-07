@@ -33,7 +33,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -101,8 +105,8 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
     val receipts = remember(runs) { RoutineRules.receipts(runs) }
 
     val strings = LocalAppStrings.current
-    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
-        com.openmausbot.companion.storage.AppLanguage.JA
+    val isJa = strings.isJa
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -121,11 +125,44 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
                 icon = Icons.Filled.Add,
                 contentDescription = if (isJa) "新しいルーティン" else "New routine",
                 onClick = { editor = RoutineEditorTarget.new() },
-                size = 36.dp,
-                glyph = 18.dp,
+                size = 48.dp,
+                glyph = 20.dp,
             )
         }
-        HorizontalDivider()
+        PrimaryTabRow(selectedTabIndex = selectedTab) {
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = {
+                    Text(
+                        if (isJa) "${strings.routinesLabel} (${routines.size})"
+                        else "${strings.routinesLabel} (${routines.size})",
+                        maxLines = 1,
+                    )
+                },
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = {
+                    Text(
+                        if (isJa) "実行履歴 (${receipts.size})"
+                        else "Run receipts (${receipts.size})",
+                        maxLines = 1,
+                    )
+                },
+            )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
+                text = {
+                    Text(
+                        if (isJa) "Webhook" else "Webhooks",
+                        maxLines = 1,
+                    )
+                },
+            )
+        }
 
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -143,92 +180,89 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
                 contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                item(key = "explainer") {
-                    FormSection(header = null, footer = RoutineRules.HEADER_FOOTER) {
-                        IconNote(
-                            text = RoutineRules.HEADER_TASK,
-                            painter = R.drawable.ic_chat_bubbles,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                        IconNote(
-                            text = RoutineRules.HEADER_ROUTINE,
-                            painter = R.drawable.ic_schedule,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                if (selectedTab == 0) {
+                    item(key = "explainer") {
+                        FormSection(
+                            header = null,
+                            footer = if (isJa) "ルーティンはバックグラウンドで定期的に実行され、結果を新しいスレッドにまとめます。" else RoutineRules.HEADER_FOOTER,
+                        ) {
+                            IconNote(
+                                text = if (isJa) "タスク：1回の会話で完結する依頼" else RoutineRules.HEADER_TASK,
+                                painter = R.drawable.ic_chat_bubbles,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                            IconNote(
+                                text = if (isJa) "ルーティン：決まった時刻や間隔で自動実行されるタスク" else RoutineRules.HEADER_ROUTINE,
+                                painter = R.drawable.ic_schedule,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+
+                    if (routines.isEmpty() && !loading) {
+                        item(key = "routines-empty") {
+                            SectionNote(
+                                title = if (isJa) "ルーティンはまだありません" else RoutineRules.NO_ROUTINES_TITLE,
+                                description = if (isJa) "右上の「＋」から新しいルーティンを作成できます。" else RoutineRules.NO_ROUTINES_DESCRIPTION,
+                            )
+                        }
+                    }
+
+                    items(routines, key = { it.id }) { routine ->
+                        RoutineRow(
+                            routine = routine,
+                            bot = state.bot(routine.botId),
+                            onEdit = { editor = RoutineEditorTarget.edit(routine) },
+                            onRunNow = {
+                                scope.launch {
+                                    session.runRoutine(routine)
+                                    reload()
+                                }
+                            },
+                            onToggle = {
+                                scope.launch {
+                                    if (!routine.canToggle()) return@launch
+                                    session.setRoutineEnabled(routine, !routine.enabled)
+                                    reload()
+                                }
+                            },
+                            onDelete = { deleting = routine },
                         )
                     }
-                }
+                } else if (selectedTab == 1) {
+                    if (receipts.isEmpty() && !loading) {
+                        item(key = "receipts-empty") {
+                            Text(
+                                text = if (isJa) "実行履歴はまだありません。" else RoutineRules.NO_RECEIPTS,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = secondaryTint,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                        }
+                    }
 
-                item(key = "routines-header") {
-                    SectionHeading(strings.routinesLabel)
-                }
-
-                if (routines.isEmpty() && !loading) {
-                    item(key = "routines-empty") {
-                        SectionNote(
-                            title = RoutineRules.NO_ROUTINES_TITLE,
-                            description = RoutineRules.NO_ROUTINES_DESCRIPTION,
+                    items(receipts, key = { it.id }) { run ->
+                        RoutineRunRow(
+                            run = run,
+                            bot = state.bot(run.botId),
+                            onOpenTask = { target ->
+                                scope.launch {
+                                    session.openNotification(target)?.let(onOpenChat)
+                                }
+                            },
                         )
                     }
-                }
-
-                items(routines, key = { it.id }) { routine ->
-                    RoutineRow(
-                        routine = routine,
-                        bot = state.bot(routine.botId),
-                        onEdit = { editor = RoutineEditorTarget.edit(routine) },
-                        onRunNow = {
-                            scope.launch {
-                                session.runRoutine(routine)
-                                reload()
-                            }
-                        },
-                        onToggle = {
-                            scope.launch {
-                                if (!routine.canToggle()) return@launch
-                                session.setRoutineEnabled(routine, !routine.enabled)
-                                reload()
-                            }
-                        },
-                        onDelete = { deleting = routine },
-                    )
-                }
-
-                item(key = "receipts-header") {
-                    SectionHeading(if (isJa) "実行履歴" else "Run receipts")
-                }
-
-                if (receipts.isEmpty() && !loading) {
-                    item(key = "receipts-empty") {
-                        Text(
-                            text = RoutineRules.NO_RECEIPTS,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = secondaryTint,
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                        )
-                    }
-                }
-
-                items(receipts, key = { it.id }) { run ->
-                    RoutineRunRow(
-                        run = run,
-                        bot = state.bot(run.botId),
-                        onOpenTask = { target ->
-                            scope.launch {
-                                // The same resolver a notification tap uses: it
-                                // hydrates when needed and switches the bot to
-                                // the task the run created.
-                                session.openNotification(target)?.let(onOpenChat)
-                            }
-                        },
-                    )
-                }
-
-                item(key = "webhooks") {
-                    FormSection(
-                        header = if (isJa) "Webhook" else "Webhooks",
-                        footer = RoutineRules.WEBHOOKS_FOOTER,
-                    ) {
-                        IconNote(text = RoutineRules.WEBHOOKS_LABEL, icon = Icons.Filled.Lock)
+                } else {
+                    item(key = "webhooks") {
+                        FormSection(
+                            header = if (isJa) "Webhook" else "Webhooks",
+                            footer = if (isJa) "Webhook の設定・シークレット管理はコンピューター側の OpenMausBot で行います。" else RoutineRules.WEBHOOKS_FOOTER,
+                        ) {
+                            IconNote(
+                                text = if (isJa) "Webhook の作成と管理は PC 側の OpenMausBot から行えます" else RoutineRules.WEBHOOKS_LABEL,
+                                icon = Icons.Filled.Lock,
+                            )
+                        }
                     }
                 }
             }
@@ -252,7 +286,12 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(if (isJa) "「${routine.name}」を削除しますか？" else "Delete ${routine.name}?") },
-            text = { Text(RoutineRules.DELETE_MESSAGE) },
+            text = {
+                Text(
+                    if (isJa) "このルーティンを削除します。これまでの実行履歴とスレッドは残ります。"
+                    else RoutineRules.DELETE_MESSAGE,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -408,12 +447,11 @@ private fun RoutineRow(
                 icon = Icons.Filled.MoreVert,
                 contentDescription = "Actions for ${routine.name}",
                 onClick = { menuOpen = true },
-                size = 36.dp,
-                glyph = 18.dp,
+                size = 48.dp,
+                glyph = 20.dp,
             )
             val strings = LocalAppStrings.current
-            val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
-                com.openmausbot.companion.storage.AppLanguage.JA
+            val isJa = strings.isJa
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text(if (isJa) "今すぐ実行" else "Run now") },

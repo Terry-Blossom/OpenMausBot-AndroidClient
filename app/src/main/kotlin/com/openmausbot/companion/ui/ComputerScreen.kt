@@ -206,10 +206,10 @@ fun ComputerScreen(botId: String, onBack: () -> Unit) {
                             }
                         }
                     },
-                ) { Text("Open desktop") }
+                ) { Text(if (LocalAppStrings.current.isJa) "デスクトップを開く" else "Open desktop") }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text("Cancel") }
+                TextButton(onClick = { confirming = false }) { Text(LocalAppStrings.current.cancel) }
             },
         )
     }

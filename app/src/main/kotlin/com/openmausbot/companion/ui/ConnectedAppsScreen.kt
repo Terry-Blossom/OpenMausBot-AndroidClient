@@ -134,7 +134,7 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HeaderBackButton(onBack)
-            Text("Connected Apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(LocalAppStrings.current.connectedApps, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(
                 onClick = { scope.launch { refresh(showProgress = true) } },
                 enabled = !refreshing,
@@ -152,7 +152,7 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("Search apps") },
+            label = { Text(if (LocalAppStrings.current.isJa) "アプリを検索" else "Search apps") },
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
@@ -184,7 +184,7 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text("Connected apps need setup", fontWeight = FontWeight.SemiBold)
+                                Text(if (LocalAppStrings.current.isJa) "アプリ連携の設定が必要です" else "Connected apps need setup", fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "Configure Composio on your computer first. Provider credentials are never returned to this phone.",
                                     color = secondaryTint,
@@ -215,7 +215,7 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
 
                 if (!loading && catalog?.cards.isNullOrEmpty()) {
                     item(key = "empty-apps") {
-                        Text("No connected apps are available from this computer.", color = secondaryTint)
+                        Text(if (LocalAppStrings.current.isJa) "このコンピューターで利用できる連携アプリはありません。" else "No connected apps are available from this computer.", color = secondaryTint)
                     }
                 }
 
@@ -234,13 +234,13 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
         val normalized = ConnectedAppsRules.additionalAccountAlias(alias)
         AlertDialog(
             onDismissRequest = { aliasTarget = null },
-            title = { Text("Account alias") },
+            title = { Text(if (LocalAppStrings.current.isJa) "アカウントの別名" else "Account alias") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = alias,
                         onValueChange = { alias = it },
-                        label = { Text("Work, Personal, Client…") },
+                        label = { Text(if (LocalAppStrings.current.isJa) "仕事、個人、クライアントなど…" else "Work, Personal, Client…") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -258,9 +258,9 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
                         aliasTarget = null
                         authorize(target.slug, normalized)
                     },
-                ) { Text("Continue") }
+                ) { Text(if (LocalAppStrings.current.isJa) "続ける" else "Continue") }
             },
-            dismissButton = { TextButton(onClick = { aliasTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { aliasTarget = null }) { Text(LocalAppStrings.current.cancel) } },
         )
     }
 }
@@ -282,7 +282,7 @@ private val AliasTargetSaver = listSaver<AliasTarget?, String>(
 private fun CredentialStoreWarning(hasLastKnownInventory: Boolean) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Accounts could not be re-checked", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
+            Text(if (LocalAppStrings.current.isJa) "アカウントを再確認できませんでした" else "Accounts could not be re-checked", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
             Text(
                 if (hasLastKnownInventory) {
                     "Showing what was connected last time. Your computer could not open its credential store just now, so these accounts could not be re-checked. Nothing has been disconnected — restarting OpenMausBot on your computer usually clears this."
@@ -316,13 +316,13 @@ private fun ConnectorCardView(
                     Text(card.label, fontWeight = FontWeight.SemiBold)
                     Text(card.blurb, color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
                 }
-                if (pending) Text("Connecting…", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+                if (pending) Text(if (LocalAppStrings.current.isJa) "接続中…" else "Connecting…", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
             }
 
             when {
-                !hasAuthoritativeInventory -> Text("Connection unknown", color = secondaryTint)
+                !hasAuthoritativeInventory -> Text(if (LocalAppStrings.current.isJa) "接続状態不明" else "Connection unknown", color = secondaryTint)
                 accounts.isEmpty() && !connected && !pending -> Button(onClick = onConnect, enabled = configured) {
-                    Text("Connect ${card.label}")
+                    Text(if (LocalAppStrings.current.isJa) "${card.label} を連携" else "Connect ${card.label}")
                 }
                 accounts.isEmpty() -> {
                     Text(if (pending) "Connecting…" else "Connected")
@@ -340,7 +340,7 @@ private fun ConnectorCardView(
                     TextButton(
                         onClick = onAddAccount,
                         enabled = ConnectedAppsRules.canAddAnotherAccount(accounts),
-                    ) { Text("Add another account") }
+                    ) { Text(if (LocalAppStrings.current.isJa) "別のアカウントを追加" else "Add another account") }
                 }
             }
         }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -916,7 +917,11 @@ private fun LoadedChat(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Load earlier messages", style = MaterialTheme.typography.bodyMedium)
+                                val isJa = LocalAppStrings.current.isJa
+                                Text(
+                                    if (isJa) "過去のメッセージを読み込む" else "Load earlier messages",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
                             }
                         }
                     }
@@ -1331,7 +1336,17 @@ private fun ChatHeader(
             Box(modifier = Modifier.weight(1f)) {
                 NamePill(chat = chat, face = face, onOpen = onOpenProfile)
             }
-            Spacer(Modifier.width(6.dp))
+            if (isBot) {
+                Spacer(Modifier.width(4.dp))
+                ChromeButton(
+                    icon = Icons.Filled.Call,
+                    contentDescription = if (isJa) "$displayChatName に電話" else "Call $displayChatName",
+                    onClick = onCall,
+                    size = CHROME_BUTTON,
+                    glyph = 20.dp,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Box {
                 ChromeButton(
                     icon = Icons.Filled.MoreVert,
@@ -1395,9 +1410,17 @@ private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChatAvatar(chat = chat, size = 24.dp, state = face, animated = false)
+        val scaledFontSize = when {
+            displayName.length >= 10 -> 11.5.sp
+            displayName.length >= 8 -> 13.sp
+            else -> MaterialTheme.typography.bodyMedium.fontSize
+        }
         Text(
             text = displayName,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = scaledFontSize,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
@@ -1471,13 +1494,12 @@ private fun BrowserTabStrip(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (tab.unread == true && !isActive) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
+                    val tabStatus = botVisualStatus(
+                        busy = tab.busy == true,
+                        unread = tab.unread == true && !isActive,
+                    )
+                    if (tabStatus != BotVisualStatus.IDLE) {
+                        BotStatusBadge(status = tabStatus, size = 7.dp)
                     }
                     Text(
                         text = tab.title.ifBlank { LocalAppStrings.current.mainLabel },
@@ -1493,13 +1515,14 @@ private fun BrowserTabStrip(
                 if (tab.threadId != mainThreadId) {
                     Box(
                         modifier = Modifier
+                            .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
                             .clickable { onCloseTab(tab) }
-                            .padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            .padding(end = 6.dp, top = 6.dp, bottom = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Close tab",
+                            contentDescription = if (LocalAppStrings.current.isJa) "タブを閉じる" else "Close tab",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp),
                         )
@@ -1510,7 +1533,8 @@ private fun BrowserTabStrip(
         item(key = "new-tab") {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
                     .border(androidx.compose.ui.unit.Dp.Hairline, AppColors.hairline, RoundedCornerShape(10.dp))
@@ -1522,7 +1546,7 @@ private fun BrowserTabStrip(
                 } else {
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = "New tab",
+                        contentDescription = if (LocalAppStrings.current.isJa) "新しいタブ" else "New tab",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
@@ -1560,23 +1584,24 @@ private fun TabOverviewOverlay(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val isJa = LocalAppStrings.current.isJa
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "タブ一覧 (${tabs.size})",
+                    text = if (isJa) "タブ一覧 (${tabs.size})" else "Tabs (${tabs.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onNewTab, enabled = !creating) {
-                        Text("+ 新しいタブ", color = Color.White)
+                        Text(if (isJa) "+ 新しいタブ" else "+ New tab", color = Color.White)
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("閉じる", color = Color.White)
+                        Text(if (isJa) "閉じる" else "Close", color = Color.White)
                     }
                 }
             }
@@ -1610,8 +1635,15 @@ private fun TabOverviewOverlay(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            val cardStatus = botVisualStatus(
+                                busy = tab.busy == true,
+                                unread = tab.unread == true && !isActive,
+                            )
+                            if (cardStatus != BotVisualStatus.IDLE) {
+                                BotStatusBadge(status = cardStatus, size = 8.dp)
+                            }
                             Text(
                                 text = tab.title.ifBlank { LocalAppStrings.current.mainLabel },
                                 style = MaterialTheme.typography.titleSmall,
@@ -1624,7 +1656,7 @@ private fun TabOverviewOverlay(
                             if (tab.threadId != mainThreadId) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "Close tab",
+                                    contentDescription = if (isJa) "タブを閉じる" else "Close tab",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
                                         .size(16.dp)
@@ -1633,7 +1665,7 @@ private fun TabOverviewOverlay(
                             }
                         }
                         Text(
-                            text = preview.ifBlank { "メッセージなし" },
+                            text = preview.ifBlank { if (isJa) "メッセージなし" else "No messages" },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 3,

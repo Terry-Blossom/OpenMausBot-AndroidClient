@@ -121,7 +121,7 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
                     },
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
-                    Text("Save")
+                    Text(LocalAppStrings.current.save)
                 }
             }
 
@@ -138,7 +138,7 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Section name") },
+                label = { Text(if (LocalAppStrings.current.isJa) "部署名" else "Section name") },
                 isError = trimmed.length > SectionRules.MAX_NAME_LENGTH,
                 supportingText = {
                     Row(modifier = Modifier.fillMaxWidth()) {

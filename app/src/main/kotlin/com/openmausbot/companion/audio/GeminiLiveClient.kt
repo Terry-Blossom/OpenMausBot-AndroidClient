@@ -19,6 +19,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -144,12 +146,16 @@ internal class GeminiLiveClient(
         })
     }
 
+    private val mutedFlow = MutableStateFlow(false)
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     private fun dispatchNotice(msg: String) {
-        CoroutineScope(Dispatchers.Main.immediate).launch { onNotice(msg) }
+        mainHandler.post { onNotice(msg) }
     }
 
     private fun dispatchEnded(reason: String) {
-        CoroutineScope(Dispatchers.Main.immediate).launch { onEnded(reason) }
+        mainHandler.post { onEnded(reason) }
     }
 
     private fun shutdownHttp() {
@@ -159,6 +165,15 @@ internal class GeminiLiveClient(
 
     fun setMuted(mute: Boolean) {
         val prev = muted.getAndSet(mute)
+        mutedFlow.value = mute
+        synchronized(audioLock) {
+            val rec = audioRecord
+            if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
+                runCatching {
+                    if (mute) rec.stop() else rec.startRecording()
+                }
+            }
+        }
         if (mute && !prev && ready.get()) {
             sendJson(buildJsonObject {
                 putJsonObject("realtimeInput") {
@@ -378,7 +393,7 @@ internal class GeminiLiveClient(
             val buf = ByteArray(MIC_CHUNK_BYTES)
             while (isActive && !closed.get()) {
                 if (muted.get()) {
-                    delay(120L)
+                    mutedFlow.first { !it }
                     continue
                 }
                 val read = synchronized(audioLock) {

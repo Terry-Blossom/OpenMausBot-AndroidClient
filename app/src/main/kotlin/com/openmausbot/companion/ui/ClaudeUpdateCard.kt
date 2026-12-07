@@ -106,9 +106,9 @@ fun ClaudeUpdateCard(messageId: String, instanceId: String) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Button(onClick = ::update) { Text("Update Claude for me") }
+                    Button(onClick = ::update) { Text(if (LocalAppStrings.current.isJa) "Claude を自動更新" else "Update Claude for me") }
                     TextButton(onClick = { phase = ClaudeUpdatePhase.Manual }) {
-                        Text("I'll do it myself")
+                        Text(if (LocalAppStrings.current.isJa) "自分で更新する" else "I'll do it myself")
                     }
                 }
             }
@@ -172,7 +172,7 @@ fun ClaudeUpdateCard(messageId: String, instanceId: String) {
                     ) { Text(if (copied) "Copied" else "Copy", fontWeight = FontWeight.Medium) }
                 }
                 if (current is ClaudeUpdatePhase.Failed) {
-                    Button(onClick = ::update) { Text("Try updating again") }
+                    Button(onClick = ::update) { Text(if (LocalAppStrings.current.isJa) "もう一度更新を試す" else "Try updating again") }
                 }
             }
         }

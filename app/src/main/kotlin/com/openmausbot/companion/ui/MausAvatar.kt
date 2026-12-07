@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.luminance
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -75,14 +77,18 @@ internal fun MausAvatar(
     val resolvedBodyId = bodyId ?: MausSilhouette.defaultBody
     val effectiveMaterial = material ?: if (color.equals("chrome", ignoreCase = true) && bodyColor == null) "metallic" else null
     val isObjectBody = resolvedBodyId.startsWith("obj-") || resolvedBodyId == "star" || resolvedBodyId == "shield"
-    val facePaintColor = remember(faceColor, color, resolvedBodyId, bodyColor, isObjectBody) {
+    val resolvedBaseArgb = remember(color, bodyColor) {
+        MausPalette.parseHexOrNull(bodyColor) ?: MausPalette.argb(color)
+    }
+    val facePaintColor = remember(faceColor, color, resolvedBodyId, bodyColor, isObjectBody, resolvedBaseArgb) {
         when (faceColor?.trim()?.lowercase()) {
             "white" -> Color.White
             "black" -> Color(0xFF1A1A1A)
             else -> MausPalette.parseHexOrNull(faceColor)?.let(::Color)
                 ?: when {
                     color.equals("chrome", ignoreCase = true) && bodyColor == null -> Color(0xFF1E2833)
-                    isObjectBody -> Color(0xFF1A1A1A)
+                    isObjectBody -> if (Color(resolvedBaseArgb).luminance() < 0.35f) Color.White else Color(0xFF1A1A1A)
+                    Color(resolvedBaseArgb).luminance() > 0.72f -> Color(0xFF1A1A1A)
                     else -> Color.White
                 }
         }
@@ -166,17 +172,20 @@ internal fun MausAvatar(
     // nobody can see has no business asking for frames.
     var shown by remember { mutableStateOf(true) }
 
-    LaunchedEffect(animated) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(animated, lifecycleOwner) {
         // Android says "reduce motion" through the animator duration scale, which
         // is the same signal Compose's own animations honour. At zero the face
         // holds the still pose of whatever state it is in.
         val durationScale = coroutineContext[MotionDurationScale]
-        snapshotFlow { animated && shown && (durationScale?.scaleFactor ?: 1f) > 0f }
-            .collectLatest { live ->
-                moving = live
-                if (!live) return@collectLatest
-                while (true) withFrameNanos(clock.onFrame)
-            }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            snapshotFlow { animated && shown && (durationScale?.scaleFactor ?: 1f) > 0f }
+                .collectLatest { live ->
+                    moving = live
+                    if (!live) return@collectLatest
+                    while (true) withFrameNanos(clock.onFrame)
+                }
+        }
     }
 
     Box(

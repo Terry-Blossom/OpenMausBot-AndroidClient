@@ -139,6 +139,7 @@ data class AppStrings(
     val thoughtProcessLabel: String,
     val hideLabel: String,
     val showLabel: String,
+    val isJa: Boolean,
 ) {
     companion object {
         fun forLanguage(lang: AppLanguage): AppStrings = when (lang) {
@@ -267,6 +268,7 @@ data class AppStrings(
                 thoughtProcessLabel = "思考プロセス",
                 hideLabel = "非表示",
                 showLabel = "表示",
+                isJa = true,
             )
             AppLanguage.EN -> AppStrings(
                 inbox = "Inbox",
@@ -393,6 +395,7 @@ data class AppStrings(
                 thoughtProcessLabel = "Thought Process",
                 hideLabel = "Hide",
                 showLabel = "Show",
+                isJa = false,
             )
         }
     }

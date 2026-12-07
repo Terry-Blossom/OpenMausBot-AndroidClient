@@ -68,6 +68,11 @@ class OpenMausApp : Application() {
     override fun onCreate() {
         super.onCreate()
         UiPreferences.init(this)
+        com.openmausbot.companion.ui.updateChiefCallShortcut(
+            context = this,
+            chiefName = null,
+            isJa = java.util.Locale.getDefault().language == "ja",
+        )
         shareInbox = ShareInbox()
         ShareInbox.cleanStale(cacheDir)
         // Launch stays non-blocking. The preview store awaits the shared

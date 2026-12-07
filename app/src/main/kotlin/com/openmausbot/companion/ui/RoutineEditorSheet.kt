@@ -195,6 +195,8 @@ internal fun RoutineEditorSheet(
         everyMinutes = intervalMinutes,
     )
 
+    val strings = LocalAppStrings.current
+    val isJa = strings.isJa
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -205,10 +207,14 @@ internal fun RoutineEditorSheet(
         ) {
             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
                 Text(
-                    text = if (opened.routineId == null) "New routine" else "Edit routine",
+                    text = if (opened.routineId == null) {
+                        if (isJa) "新しいルーティン" else "New routine"
+                    } else {
+                        if (isJa) "ルーティンを編集" else "Edit routine"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -255,15 +261,15 @@ internal fun RoutineEditorSheet(
                     enabled = canSave,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
-                    Text("Save")
+                    Text(strings.save)
                 }
             }
 
-            FormSection(header = "Work") {
+            FormSection(header = if (isJa) "作業内容" else "Work") {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Routine name") },
+                    label = { Text(if (isJa) "ルーティン名" else "Routine name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -277,7 +283,7 @@ internal fun RoutineEditorSheet(
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    label = { Text("What should the agent do?") },
+                    label = { Text(if (isJa) "エージェントへの指示" else "What should the agent do?") },
                     minLines = 4,
                     maxLines = 10,
                     modifier = Modifier.fillMaxWidth(),
@@ -440,7 +446,7 @@ internal fun RoutineEditorSheet(
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("Custom") },
+                                        text = { Text(if (isJa) "カスタム" else "Custom") },
                                         onClick = {
                                             intervalMenuExpanded = false
                                             if (!intervalUsesCustom) intervalMinutesText = ""
@@ -450,7 +456,7 @@ internal fun RoutineEditorSheet(
                                 }
                             }
                             Text(
-                                "minutes, starting",
+                                if (isJa) "分ごと・開始日時:" else "minutes, starting",
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.padding(vertical = 12.dp),
                             )
@@ -482,9 +488,9 @@ internal fun RoutineEditorSheet(
                                         intervalMinutesText = value
                                     }
                                 },
-                                label = { Text("Custom interval") },
-                                suffix = { Text("minutes") },
-                                supportingText = { Text("From 5 minutes to 24 hours") },
+                                label = { Text(if (isJa) "カスタム間隔" else "Custom interval") },
+                                suffix = { Text(if (isJa) "分" else "minutes") },
+                                supportingText = { Text(if (isJa) "5分〜24時間の範囲で指定できます" else "From 5 minutes to 24 hours") },
                                 isError = intervalMinutes == null,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -578,7 +584,7 @@ internal fun RoutineEditorSheet(
                         // two dialogs, so the time follows the day.
                         pickingTime = true
                     },
-                ) { Text("Next") }
+                ) { Text(if (isJa) "次へ" else "Next") }
             },
             dismissButton = {
                 TextButton(
@@ -590,7 +596,7 @@ internal fun RoutineEditorSheet(
                             once = once.discard()
                         }
                     },
-                ) { Text("Cancel") }
+                ) { Text(strings.cancel) }
             },
         ) {
             DatePicker(state = datePickerState)
@@ -669,14 +675,14 @@ internal fun RoutineEditorSheet(
                 ) { Text("OK") }
             },
             dismissButton = {
-                TextButton(onClick = cancel) { Text("Cancel") }
+                TextButton(onClick = cancel) { Text(strings.cancel) }
             },
             title = {
                 Text(
                     when (kind) {
-                        RoutineSchedule.Kind.INTERVAL -> "Alignment time"
-                        RoutineSchedule.Kind.ONCE -> "Run"
-                        else -> "Time"
+                        RoutineSchedule.Kind.INTERVAL -> if (isJa) "基準時刻" else "Alignment time"
+                        RoutineSchedule.Kind.ONCE -> if (isJa) "実行時刻" else "Run"
+                        else -> if (isJa) "時刻" else "Time"
                     },
                 )
             },
@@ -690,16 +696,18 @@ internal fun RoutineEditorSheet(
 @Composable
 private fun TimeoutPicker(value: Int?, onSelect: (Int?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val strings = LocalAppStrings.current
+    val isJa = strings.isJa
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },
         modifier = Modifier.fillMaxWidth(),
     ) {
         OutlinedTextField(
-            value = value?.let { "$it minutes" } ?: "No limit",
+            value = value?.let { if (isJa) "${it}分" else "$it minutes" } ?: if (isJa) "制限なし" else "No limit",
             onValueChange = {},
             readOnly = true,
-            label = { Text("Stop if still running after") },
+            label = { Text(if (isJa) "最大実行時間（タイムアウト）" else "Stop if still running after") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
@@ -708,7 +716,7 @@ private fun TimeoutPicker(value: Int?, onSelect: (Int?) -> Unit) {
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("No limit") },
+                text = { Text(if (isJa) "制限なし" else "No limit") },
                 onClick = {
                     expanded = false
                     onSelect(null)
@@ -716,7 +724,7 @@ private fun TimeoutPicker(value: Int?, onSelect: (Int?) -> Unit) {
             )
             RoutineRules.TIMEOUT_OPTIONS.forEach { minutes ->
                 DropdownMenuItem(
-                    text = { Text("$minutes minutes") },
+                    text = { Text(if (isJa) "${minutes}分" else "$minutes minutes") },
                     onClick = {
                         expanded = false
                         onSelect(minutes)
@@ -735,7 +743,10 @@ private fun AgentPicker(
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val label = bots.firstOrNull { it.id == selected }?.name ?: "Choose an agent"
+    val strings = LocalAppStrings.current
+    val isJa = strings.isJa
+    val chooseLabel = if (isJa) "エージェントを選択" else "Choose an agent"
+    val label = bots.firstOrNull { it.id == selected }?.name ?: chooseLabel
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },
@@ -745,7 +756,7 @@ private fun AgentPicker(
             value = label,
             onValueChange = {},
             readOnly = true,
-            label = { Text("Agent") },
+            label = { Text(if (isJa) "担当エージェント" else "Agent") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
@@ -753,7 +764,7 @@ private fun AgentPicker(
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("Choose an agent") },
+                text = { Text(chooseLabel) },
                 onClick = {
                     expanded = false
                     onSelect("")

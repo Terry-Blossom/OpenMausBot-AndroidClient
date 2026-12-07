@@ -503,21 +503,84 @@ internal object MausBodies {
         eyeX: Float,
         eyeY: Float,
         eyeScale: Float,
-    ): Pair<String, Body> = id to Body(
-        id = id,
-        name = name,
-        path = path,
-        fitScale = 2.28541f,
-        fitTx = 0f,
-        fitTy = 0f,
-        left = 18f,
-        top = 18f,
-        right = 210f,
-        bottom = 210f,
-        anchorX = eyeX * 2.28541f,
-        anchorY = eyeY * 2.28541f,
-        anchorScale = 0.72f * eyeScale,
-    )
+    ): Pair<String, Body> {
+        val scale = 2.28541f
+        val (left, top, right, bottom) = computeObjBounds(path, scale)
+        return id to Body(
+            id = id,
+            name = name,
+            path = path,
+            fitScale = scale,
+            fitTx = 0f,
+            fitTy = 0f,
+            left = left,
+            top = top,
+            right = right,
+            bottom = bottom,
+            anchorX = eyeX * scale,
+            anchorY = eyeY * scale,
+            anchorScale = 0.72f * eyeScale,
+        )
+    }
+
+    private fun computeObjBounds(path: String, scale: Float): FloatArray {
+        val tokens = Regex("[A-Za-z]|[-+]?(?:\\d*\\.\\d+|\\d+)(?:[eE][-+]?\\d+)?")
+            .findAll(path)
+            .map { it.value }
+            .toList()
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        fun record(x: Float, y: Float) {
+            if (x < minX) minX = x
+            if (y < minY) minY = y
+            if (x > maxX) maxX = x
+            if (y > maxY) maxY = y
+        }
+        var cmd = ' '
+        var i = 0
+        var cx = 0f
+        var cy = 0f
+        while (i < tokens.size) {
+            val t = tokens[i]
+            if (t.length == 1 && t[0].isLetter()) {
+                cmd = t[0]
+                i++
+                continue
+            }
+            when (cmd) {
+                'M', 'L', 'T' -> if (i + 1 < tokens.size) {
+                    cx = tokens[i].toFloat(); cy = tokens[i + 1].toFloat(); record(cx, cy); i += 2
+                } else i++
+                'm', 'l', 't' -> if (i + 1 < tokens.size) {
+                    cx += tokens[i].toFloat(); cy += tokens[i + 1].toFloat(); record(cx, cy); i += 2
+                } else i++
+                'H' -> { cx = tokens[i].toFloat(); record(cx, cy); i++ }
+                'h' -> { cx += tokens[i].toFloat(); record(cx, cy); i++ }
+                'V' -> { cy = tokens[i].toFloat(); record(cx, cy); i++ }
+                'v' -> { cy += tokens[i].toFloat(); record(cx, cy); i++ }
+                'C' -> if (i + 5 < tokens.size) {
+                    record(tokens[i].toFloat(), tokens[i + 1].toFloat())
+                    record(tokens[i + 2].toFloat(), tokens[i + 3].toFloat())
+                    cx = tokens[i + 4].toFloat(); cy = tokens[i + 5].toFloat(); record(cx, cy); i += 6
+                } else i++
+                'Q', 'S' -> if (i + 3 < tokens.size) {
+                    record(tokens[i].toFloat(), tokens[i + 1].toFloat())
+                    cx = tokens[i + 2].toFloat(); cy = tokens[i + 3].toFloat(); record(cx, cy); i += 4
+                } else i++
+                'A' -> if (i + 6 < tokens.size) {
+                    cx = tokens[i + 5].toFloat(); cy = tokens[i + 6].toFloat(); record(cx, cy); i += 7
+                } else i++
+                else -> i++
+            }
+        }
+        return if (minX.isFinite() && minY.isFinite() && maxX > minX && maxY > minY) {
+            floatArrayOf(minX * scale, minY * scale, maxX * scale, maxY * scale)
+        } else {
+            floatArrayOf(18f, 18f, 210f, 210f)
+        }
+    }
 
     /**
      * Looks up a body by id, falling back to [DEFAULT_ID] for anything unrecognised

@@ -62,6 +62,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -277,7 +278,7 @@ fun MessageRow(
             MessageActions.copyableText(message)?.let { text ->
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("Copy") },
+                    text = { Text(if (LocalAppStrings.current.isJa) "コピー" else "Copy") },
                     onClick = {
                         menuOpen = false
                         scope.launch {
@@ -288,7 +289,7 @@ fun MessageRow(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("Select text") },
+                    text = { Text(if (LocalAppStrings.current.isJa) "テキストを選択" else "Select text") },
                     onClick = {
                         menuOpen = false
                         selectingText = text
@@ -301,7 +302,7 @@ fun MessageRow(
             if (editableText != null && bot != null && !isPendingEdit) {
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("Edit and retry") },
+                    text = { Text(if (LocalAppStrings.current.isJa) "編集して再送信" else "Edit and retry") },
                     enabled = bot.busy != true && editPending == null,
                     onClick = {
                         menuOpen = false
@@ -316,14 +317,14 @@ fun MessageRow(
     if (editing && bot != null) {
         AlertDialog(
             onDismissRequest = { editing = false },
-            title = { Text("Edit and retry") },
+            title = { Text(if (LocalAppStrings.current.isJa) "編集して再送信" else "Edit and retry") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This creates a new version and continues from there.", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (LocalAppStrings.current.isJa) "新しいバージョンを作成してそこから続行します。" else "This creates a new version and continues from there.", style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(
                         value = editText,
                         onValueChange = { editText = it },
-                        label = { Text("Message") },
+                        label = { Text(if (LocalAppStrings.current.isJa) "メッセージ" else "Message") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -341,10 +342,10 @@ fun MessageRow(
                         if (text.isEmpty()) return@TextButton
                         scope.launch { session.edit(message, bot, text) }
                     },
-                ) { Text("Send") }
+                ) { Text(if (LocalAppStrings.current.isJa) "送信" else "Send") }
             },
             dismissButton = {
-                TextButton(onClick = { editing = false }) { Text("Cancel") }
+                TextButton(onClick = { editing = false }) { Text(LocalAppStrings.current.cancel) }
             },
         )
     }
@@ -366,7 +367,7 @@ private fun SelectableTextDialog(text: String, onDismiss: () -> Unit) {
     var copied by remember(text) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Select text") },
+        title = { Text(if (LocalAppStrings.current.isJa) "テキストを選択" else "Select text") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SelectionContainer {
@@ -400,7 +401,7 @@ private fun SelectableTextDialog(text: String, onDismiss: () -> Unit) {
                 },
             ) { Text(if (copied) "Copied" else "Copy all") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (LocalAppStrings.current.isJa) "完了" else "Done") } },
     )
 }
 
@@ -529,8 +530,8 @@ private fun TextBubble(
             // be copied — as it can on iOS. The live bubble below is deliberately
             // left out: selecting text that is still growing fights the reader.
             when (card) {
-                is TranscriptCard.Diff -> DiffCard(card)
-                is TranscriptCard.Table -> DataTableCard(card)
+                is TranscriptCard.Diff -> DiffCard(card, isJa = LocalAppStrings.current.isJa)
+                is TranscriptCard.Table -> DataTableCard(card, isJa = LocalAppStrings.current.isJa)
                 null -> if (webhook != null) {
                     WebhookMessageBody(webhook)
                 } else if (mine) {
@@ -591,7 +592,7 @@ private fun SharedAttachmentView(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("FILE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = BubbleColor.mineText.copy(alpha = 0.68f))
+        Text(if (LocalAppStrings.current.isJa) "ファイル" else "FILE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = BubbleColor.mineText.copy(alpha = 0.68f))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 attachment.name,
@@ -600,7 +601,7 @@ private fun SharedAttachmentView(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text("Tap to preview", style = MaterialTheme.typography.bodySmall, color = BubbleColor.mineText.copy(alpha = 0.68f))
+            Text(if (LocalAppStrings.current.isJa) "タップしてプレビュー" else "Tap to preview", style = MaterialTheme.typography.bodySmall, color = BubbleColor.mineText.copy(alpha = 0.68f))
         }
     }
 }
@@ -700,7 +701,7 @@ private fun AttachmentLoadFailure(label: String, foreground: Color = BubbleColor
             modifier = Modifier.size(20.dp),
         )
         Text(label, style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.80f))
-        TextButton(onClick = onRetry) { Text("Retry") }
+        TextButton(onClick = onRetry) { Text(LocalAppStrings.current.retryLabel) }
     }
 }
 
@@ -1236,7 +1237,7 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
                     },
                     enabled = !answering,
                 ) {
-                    Text("Always allow this tool", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (LocalAppStrings.current.isJa) "このツールを常に許可" else "Always allow this tool", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         } else {
@@ -1315,8 +1316,8 @@ private fun ScreenShot(threadId: String, message: Message) {
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(20.dp),
                     )
-                    Text("Screenshot unavailable", style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
-                    TextButton(onClick = { attempt += 1 }) { Text("Retry") }
+                    Text(if (LocalAppStrings.current.isJa) "スクリーンショットを取得できません" else "Screenshot unavailable", style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                    TextButton(onClick = { attempt += 1 }) { Text(LocalAppStrings.current.retryLabel) }
                 }
                 is ScreenShotState.Ready -> Image(
                     bitmap = current.image,
@@ -1414,14 +1415,17 @@ fun WorkingBubble(
     // the way MausAvatar does, so turning it off mid-turn stops the shimmer on
     // the next frame. Still, the label simply sits at full strength.
     var moving by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
         val durationScale = coroutineContext[MotionDurationScale]
-        snapshotFlow { (durationScale?.scaleFactor ?: 1f) > 0f }
-            .collectLatest { live ->
-                moving = live
-                if (!live) return@collectLatest
-                while (true) withFrameNanos(clock.onFrame)
-            }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            snapshotFlow { (durationScale?.scaleFactor ?: 1f) > 0f }
+                .collectLatest { live ->
+                    moving = live
+                    if (!live) return@collectLatest
+                    while (true) withFrameNanos(clock.onFrame)
+                }
+        }
     }
 
     val label = remember(activity, waitingOnTeammate, runtimeStatus, threadTitle, phraseIndex, isJa) {

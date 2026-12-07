@@ -454,7 +454,7 @@ internal fun FilePreviewSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Done") }
+                    TextButton(onClick = onDismiss) { Text(if (LocalAppStrings.current.isJa) "完了" else "Done") }
                     Text(
                         text = item.filename,
                         style = MaterialTheme.typography.titleMedium,
@@ -542,7 +542,7 @@ private fun FullScreenImage(item: FilePreviewItem) {
         when {
             image != null -> ZoomableImage(image, item.filename)
             !finished -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
-            else -> Text("This image couldn't be displayed.", color = Color.White)
+            else -> Text(if (LocalAppStrings.current.isJa) "この画像を表示できませんでした。" else "This image couldn't be displayed.", color = Color.White)
         }
     }
 }
@@ -590,7 +590,7 @@ private fun ZoomableImage(image: ImageBitmap, name: String) {
                     .padding(8.dp)
                     .background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(18.dp)),
             ) {
-                Text("Reset", color = Color.White)
+                Text(if (LocalAppStrings.current.isJa) "リセット" else "Reset", color = Color.White)
             }
         }
     }

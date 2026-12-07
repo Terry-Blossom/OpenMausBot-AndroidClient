@@ -93,7 +93,7 @@ private val DiffHunk = Color(MausPalette.argb("cyan"))
  * the clipboard is where the patch is actually used.
  */
 @Composable
-fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier) {
+fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, isJa: Boolean = false) {
     var showingDiff by rememberSaveable(card.text) { mutableStateOf(true) }
     var showingAll by rememberSaveable(card.text) { mutableStateOf(false) }
     val copy = rememberCopy()
@@ -206,7 +206,7 @@ fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier) {
         HorizontalDivider(color = secondaryTint.copy(alpha = 0.2f))
 
         TextButton(onClick = { copy(card.text) }) {
-            Text("Copy Diff", style = MaterialTheme.typography.bodyMedium)
+            Text(if (isJa) "差分をコピー" else "Copy Diff", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -273,7 +273,7 @@ private fun DiffLine(line: String) {
  * first and then hands it that width.
  */
 @Composable
-fun DataTableCard(card: TranscriptCard.Table, modifier: Modifier = Modifier) {
+fun DataTableCard(card: TranscriptCard.Table, modifier: Modifier = Modifier, isJa: Boolean = false) {
     val copy = rememberCopy()
     val scroll = rememberScrollState()
 
@@ -319,7 +319,7 @@ fun DataTableCard(card: TranscriptCard.Table, modifier: Modifier = Modifier) {
         HorizontalDivider(color = secondaryTint.copy(alpha = 0.2f))
 
         TextButton(onClick = { copy(card.csv()) }) {
-            Text("Copy CSV", style = MaterialTheme.typography.bodyMedium)
+            Text(if (isJa) "CSV をコピー" else "Copy CSV", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

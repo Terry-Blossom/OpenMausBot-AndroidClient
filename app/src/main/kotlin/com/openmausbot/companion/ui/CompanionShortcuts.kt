@@ -2,13 +2,16 @@ package com.openmausbot.companion.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.openmausbot.companion.MainActivity
 import com.openmausbot.companion.R
 
-private const val CHIEF_CALL_SHORTCUT_ID = "call_chief_of_staff"
+private const val CHIEF_CALL_SHORTCUT_ID = "dynamic_call_chief"
+private const val SHORTCUT_TAG = "CompanionShortcuts"
 
 private fun buildChiefCallShortcut(
     context: Context,
@@ -45,6 +48,11 @@ internal fun updateChiefCallShortcut(
     runCatching {
         val shortcut = buildChiefCallShortcut(context, chiefName, isJa)
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+    }.onFailure { error ->
+        val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (isDebuggable) {
+            Log.w(SHORTCUT_TAG, "Failed to update dynamic shortcut", error)
+        }
     }
 }
 

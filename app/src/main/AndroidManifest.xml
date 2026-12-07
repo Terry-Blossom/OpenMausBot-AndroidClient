@@ -104,9 +104,6 @@
                 <action android:name="com.openmausbot.companion.action.CALL_CHIEF_OF_STAFF" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity>
 
         <!--

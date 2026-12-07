@@ -165,7 +165,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
         }
 
         if (QuestionCardRules.agentComposed(message)) {
-            Text("Agent-composed question", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+            Text(if (LocalAppStrings.current.isJa) "エージェントからの質問" else "Agent-composed question", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
         }
 
         if (questions.size > 1) {
@@ -237,7 +237,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
         }
 
         if (current.allowsMultiple) {
-            Text("Choose all that apply", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+            Text(if (LocalAppStrings.current.isJa) "該当するものをすべて選択" else "Choose all that apply", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
         }
 
         Column(
@@ -274,7 +274,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
                 OutlinedTextField(
                     value = custom[index].orEmpty(),
                     onValueChange = { custom[index] = it },
-                    placeholder = { Text("Type your own answer") },
+                    placeholder = { Text(if (LocalAppStrings.current.isJa) "自由に入力" else "Type your own answer") },
                     singleLine = false,
                     maxLines = 4,
                     enabled = !answering,

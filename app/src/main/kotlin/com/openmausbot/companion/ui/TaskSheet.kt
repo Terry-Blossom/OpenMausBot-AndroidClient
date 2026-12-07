@@ -313,7 +313,7 @@ fun TaskSheet(
                         .padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text("Done") }
+                    TextButton(onClick = onDismiss, enabled = !saving) { Text(if (LocalAppStrings.current.isJa) "完了" else "Done") }
                 }
             }
         }
@@ -346,7 +346,7 @@ fun TaskSheet(
     pendingDelete?.let { task ->
         AlertDialog(
             onDismissRequest = { if (!saving) pendingDelete = null },
-            title = { Text("Delete ${TaskRules.title(task)}?") },
+            title = { Text(if (LocalAppStrings.current.isJa) "「${TaskRules.title(task)}」を削除しますか？" else "Delete ${TaskRules.title(task)}?") },
             text = { Text(error ?: "This conversation will be deleted. Generated files are kept.") },
             confirmButton = {
                 TextButton(enabled = !saving && TaskRules.canDelete(task, current), onClick = {
@@ -364,9 +364,9 @@ fun TaskSheet(
                             }
                         }
                     }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(LocalAppStrings.current.delete, color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(enabled = !saving, onClick = { pendingDelete = null; error = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !saving, onClick = { pendingDelete = null; error = null }) { Text(LocalAppStrings.current.cancel) } },
         )
     }
 
@@ -378,14 +378,14 @@ fun TaskSheet(
         val working = TaskRules.isWorking(task)
         AlertDialog(
             onDismissRequest = { if (!saving) pendingSnooze = null },
-            title = { Text("Snooze ${TaskRules.title(task)}") },
+            title = { Text(if (LocalAppStrings.current.isJa) "「${TaskRules.title(task)}」をスヌーズ" else "Snooze ${TaskRules.title(task)}") },
             text = {
                 Column {
                     error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
                     if (working) {
-                        Text("Stop this thread before snoozing it.", color = secondaryTint)
+                        Text(if (LocalAppStrings.current.isJa) "スヌーズする前にこのスレッドを停止してください。" else "Stop this thread before snoozing it.", color = secondaryTint)
                     } else {
                         SnoozeRules.presets.forEach { preset ->
                             TextButton(
@@ -433,7 +433,7 @@ fun TaskSheet(
             confirmButton = {},
             dismissButton = {
                 TextButton(enabled = !saving, onClick = { pendingSnooze = null; error = null }) {
-                    Text("Cancel")
+                    Text(LocalAppStrings.current.cancel)
                 }
             },
         )
@@ -475,7 +475,7 @@ private fun TaskRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val isJa = LocalAppStrings.current.mainLabel == "メイン"
+        val isJa = LocalAppStrings.current.isJa
         BotThreadRow(task, selected = current, modifier = Modifier.weight(1f), now = now, queued = queued, isJa = isJa)
 
         val pinLabel = if (task.pinned == true) "Unpin" else "Pin"
@@ -606,6 +606,6 @@ private fun TaskTitleDialog(
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = confirmEnabled) { Text(confirmText) }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(LocalAppStrings.current.cancel) } },
     )
 }

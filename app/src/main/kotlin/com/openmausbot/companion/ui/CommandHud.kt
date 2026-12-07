@@ -217,10 +217,11 @@ private val COMMAND_CARD_WIDTH = 168.dp
 private val COMMAND_CARD_HEIGHT = 62.dp
 
 /** The five accents `CommandSkillHUDView` outlines its cards with. */
+@Composable
 private fun accent(id: SlashCommandId): Color = when (id) {
-    SlashCommandId.COMPUTER -> Color(0xFF38BDF8)
-    SlashCommandId.TASKS -> Color(0xFFA855F7)
-    SlashCommandId.DIFF -> Color(0xFF22C55E)
-    SlashCommandId.RETRY -> Color(0xFFEAB308)
-    SlashCommandId.STEER -> Color(0xFFF97316)
+    SlashCommandId.COMPUTER -> AppColors.status.cmdComputer
+    SlashCommandId.TASKS -> AppColors.status.cmdTasks
+    SlashCommandId.DIFF -> AppColors.status.cmdDiff
+    SlashCommandId.RETRY -> AppColors.status.cmdRetry
+    SlashCommandId.STEER -> AppColors.status.cmdSteer
 }
