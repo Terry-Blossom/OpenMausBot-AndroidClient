@@ -1,5 +1,5 @@
 # kotlinx.serialization
--keepattributes *Annotation*,InnerClasses
+-keepattributes *Annotation*,InnerClasses,Signature,EnclosingMethod
 -dontnote kotlinx.serialization.SerializationKt
 -keep,includedescriptorclasses class com.openmausbot.companion.**$$serializer { *; }
 -keepclassmembers class com.openmausbot.companion.** {
@@ -10,10 +10,17 @@
 }
 -keep @kotlinx.serialization.Serializable class com.openmausbot.companion.** { *; }
 
-# ML Kit Barcode & CameraX
--keep class com.google.mlkit.vision.barcode.** { *; }
--keep class com.google.mlkit.vision.common.** { *; }
+# ML Kit & Firebase Components (MlKitInitProvider / ComponentRegistrar) & CameraX
+-keep class com.google.mlkit.** { *; }
+-keep interface com.google.mlkit.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep interface com.google.firebase.components.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.android.gms.** { *; }
 -keep class androidx.camera.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
 
 # Tink / EncryptedSharedPreferences
 -keep class com.google.crypto.tink.** { *; }
