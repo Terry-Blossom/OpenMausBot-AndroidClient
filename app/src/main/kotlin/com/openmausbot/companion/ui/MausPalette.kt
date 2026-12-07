@@ -57,6 +57,40 @@ object MausPalette {
     private const val WHITE = 0xFFFFFFFF.toInt()
     private const val BLACK = 0xFF000000.toInt()
 
+    /**
+     * PC `ws()` helper: boosts HSL saturation by 1.15x for object-body fills so
+     * flat and 3D-shaded object mascots match the desktop colour vibrancy.
+     */
+    fun boostSaturation(argb: Int): Int {
+        val r = ((argb shr 16) and 0xFF) / 255.0
+        val g = ((argb shr 8) and 0xFF) / 255.0
+        val b = (argb and 0xFF) / 255.0
+        val maxC = maxOf(r, g, b)
+        val minC = minOf(r, g, b)
+        val l = (maxC + minC) / 2.0
+        val d = maxC - minC
+        if (d == 0.0) return argb
+        val s = ((if (l > 0.5) d / (2.0 - maxC - minC) else d / (maxC + minC)) * 1.15).coerceAtMost(1.0)
+        val h = when (maxC) {
+            r -> ((g - b) / d + (if (g < b) 6.0 else 0.0)) / 6.0
+            g -> ((b - r) / d + 2.0) / 6.0
+            else -> ((r - g) / d + 4.0) / 6.0
+        }
+        val q = if (l < 0.5) l * (1.0 + s) else l + s - l * s
+        val p = 2.0 * l - q
+        fun hue2rgb(tRaw: Double): Int {
+            val t = (tRaw + 1.0) % 1.0
+            val v = when {
+                t < 1.0 / 6.0 -> p + (q - p) * 6.0 * t
+                t < 0.5 -> q
+                t < 2.0 / 3.0 -> p + (q - p) * (2.0 / 3.0 - t) * 6.0
+                else -> p
+            }
+            return (v * 255.0 + 0.5).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (hue2rgb(h + 1.0 / 3.0) shl 16) or (hue2rgb(h) shl 8) or hue2rgb(h - 1.0 / 3.0)
+    }
+
     /** The three gradient stops the desktop draws the mascot with. */
     fun gradient(name: String): List<Pair<Float, Int>> {
         val base = argb(name)
