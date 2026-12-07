@@ -70,17 +70,19 @@ class CompanionThemeTest {
     @Test
     fun lightInvertsTheOneFilledAction() {
         val light = renderBoth().getValue(false)
-        assertEquals(Color(0xFFF5F5F5), light.background)
+        assertEquals(Color(0xFFFCFCFC), light.background)
         assertEquals(Color(0xFF1C1C1C), light.primary)
+        assertEquals(Color(0xFF1C1C1C), light.mine)
+        assertEquals(Color(0xFFFCFCFC), light.mineText)
+        assertEquals(Color(0xFFEFEFEF), light.theirs)
     }
 
     @Test
     fun bubblesAreDrawnFromTheSchemeAndStayDistinct() {
         for ((dark, seen) in renderBoth()) {
-            assertEquals(seen.primaryContainer, seen.mine, "mine dark=$dark")
-            assertEquals(seen.onPrimaryContainer, seen.mineText, "mineText dark=$dark")
             assertEquals(seen.surfaceContainer, seen.theirs, "theirs dark=$dark")
             assertNotEquals(seen.mine, seen.theirs, "bubbles distinguishable dark=$dark")
+            assertNotEquals(seen.mine, seen.mineText, "mine text readable dark=$dark")
             assertNotEquals(seen.background, seen.theirs, "bot bubble stands off the page dark=$dark")
         }
     }

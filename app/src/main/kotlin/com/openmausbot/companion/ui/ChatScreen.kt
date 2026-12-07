@@ -1415,16 +1415,36 @@ private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
             displayName.length >= 8 -> 13.sp
             else -> MaterialTheme.typography.bodyMedium.fontSize
         }
-        Text(
-            text = displayName,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.Medium,
-                fontSize = scaledFontSize,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        val activeThreadTitle = (chat as? Chat.BotChat)?.let { botChat ->
+            if (botChat.threadId != botChat.bot.threadId) {
+                botChat.bot.tasks.orEmpty()
+                    .firstOrNull { it.threadId == botChat.threadId }
+                    ?.title
+                    ?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = scaledFontSize,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (activeThreadTitle != null) {
+                Text(
+                    text = activeThreadTitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = secondaryTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

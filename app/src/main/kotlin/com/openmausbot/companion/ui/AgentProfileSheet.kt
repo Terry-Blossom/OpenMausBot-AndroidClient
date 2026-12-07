@@ -405,6 +405,25 @@ internal fun AgentProfileSheet(
                                     )
                                 }
                             }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = if (isJa) "予備の AI" else "Backup AIs",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = if (isJa) "デスクトップで設定" else "Set on desktop",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = secondaryTint,
+                                )
+                            }
 
                             val skillCount = skillsCount ?: 0
                             val routineCount = routinesCount ?: 0
@@ -429,10 +448,21 @@ internal fun AgentProfileSheet(
                             ProfileNavRow(
                                 iconPainter = painterResource(R.drawable.ic_schedule),
                                 title = strings.routinesLabel,
-                                trailing = if (routineCount > 0) (if (isJa) "${routineCount} 件" else "$routineCount") else strings.noneLabel,
+                                trailing = if (routineCount > 0) (if (isJa) "${routineCount} 件" else "$routineCount") else if (isJa) "「自動化」ですべて表示" else "See all in Automations",
                                 onClick = {
                                     onDismiss()
                                     onOpenRoutines()
+                                },
+                            )
+                            ProfileNavRow(
+                                iconPainter = painterResource(R.drawable.ic_connect_apps),
+                                title = if (isJa) "使用できるアプリ" else "Apps it can use",
+                                trailing = current.alwaysAllow?.takeIf { it.isNotEmpty() }?.let {
+                                    if (isJa) "${it.size} 件" else "${it.size}"
+                                },
+                                onClick = {
+                                    onDismiss()
+                                    onOpenConnectedApps()
                                 },
                             )
                         }
@@ -601,9 +631,9 @@ internal fun AgentProfileSheet(
                                 title = strings.whereWorksLabel,
                                 trailing = when (current.computer) {
                                     "maus" -> if (isJa) "このコンピューター" else "This computer"
-                                    "cloud" -> if (isJa) "クラウド" else "Cloud"
-                                    "browser" -> if (isJa) "ブラウザ" else "Browser"
-                                    else -> if (isJa) "自動" else "Auto"
+                                    "cloud" -> if (isJa) "専用デスクトップ" else "Cloud"
+                                    "browser" -> if (isJa) "ブラウザー" else "Browser"
+                                    else -> if (isJa) "お任せ" else "Let it choose"
                                 },
                                 onClick = { subPage = ProfileSubPage.WHERE_WORKS },
                             )

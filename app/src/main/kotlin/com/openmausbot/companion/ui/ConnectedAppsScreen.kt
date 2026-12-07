@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +71,7 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
     // Everything typed, and the dialog holding it, outlive a rotation: this
     // Activity is recreated on one, and the catalog behind them is re-fetched.
     var query by rememberSaveable { mutableStateOf("") }
+    var filterMode by rememberSaveable { mutableStateOf(ConnectedAppsFilter.ALL) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var aliasTarget by rememberSaveable(stateSaver = AliasTargetSaver) {
@@ -142,22 +145,56 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
         }
         HorizontalDivider()
 
-        val filteredCards = remember(catalog, query) {
-            ConnectedAppsPolicy.filterCards(catalog?.cards.orEmpty(), query)
+        val filteredCards = remember(catalog, query, filterMode, inventory.statuses) {
+            val searched = ConnectedAppsPolicy.filterCards(catalog?.cards.orEmpty(), query)
+            when (filterMode) {
+                ConnectedAppsFilter.ALL -> searched
+                ConnectedAppsFilter.CONNECTED -> searched.filter { card ->
+                    inventory.statuses?.get(card.slug)?.connected == true
+                }
+                ConnectedAppsFilter.MCP -> searched.filter { card ->
+                    card.slug.contains("mcp", ignoreCase = true) ||
+                        card.label.contains("mcp", ignoreCase = true) ||
+                        card.blurb.contains("mcp", ignoreCase = true)
+                }
+            }
         }
+        val sessionState by session.state.collectAsState()
+        val bots = sessionState.bots
         val showSetupNotice = remember(catalog, inventory.credentialStoreUnreadable) {
             ConnectedAppsPolicy.showSetupNotice(catalog, inventory.credentialStoreUnreadable)
         }
 
+        val isJa = LocalAppStrings.current.isJa
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text(if (LocalAppStrings.current.isJa) "アプリを検索" else "Search apps") },
+            label = { Text(if (isJa) "アプリを検索" else "Search apps") },
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConnectedAppsFilter.entries.forEach { mode ->
+                val label = when (mode) {
+                    ConnectedAppsFilter.ALL -> if (isJa) "すべて" else "All"
+                    ConnectedAppsFilter.CONNECTED -> if (isJa) "接続済み" else "Connected"
+                    ConnectedAppsFilter.MCP -> if (isJa) "MCP サーバー" else "MCP servers"
+                }
+                FilterChip(
+                    selected = filterMode == mode,
+                    onClick = { filterMode = mode },
+                    label = { Text(label) },
+                )
+            }
+        }
 
         // The same gesture the roster uses for the same question (RosterScreen.kt:167),
         // and iOS's `.refreshable` (ConnectedAppsView.swift:89).
@@ -200,9 +237,18 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
                     key = { it.slug },
                     contentType = { "connector-card" },
                 ) { card ->
+                    val usedBy = remember(bots, card.slug) {
+                        bots.filter { bot ->
+                            bot.alwaysAllow?.any { allowed ->
+                                allowed.equals(card.slug, ignoreCase = true) ||
+                                    allowed.contains(card.slug, ignoreCase = true)
+                            } == true
+                        }.map { it.name }
+                    }
                     ConnectorCardView(
                         card = card,
                         status = inventory.statuses?.get(card.slug),
+                        usedByNames = usedBy,
                         hasAuthoritativeInventory = inventory.statuses != null,
                         configured = catalog?.configured == true,
                         onConnect = { authorize(card.slug, ConnectedAppsRules.firstAccountAlias) },
@@ -211,6 +257,15 @@ fun ConnectedAppsScreen(onBack: () -> Unit) {
                             aliasTarget = AliasTarget(slug = card.slug, label = card.label)
                         },
                     )
+                }
+
+                if (!loading && !catalog?.cards.isNullOrEmpty() && filteredCards.isEmpty()) {
+                    item(key = "filtered-empty-apps") {
+                        Text(
+                            if (LocalAppStrings.current.isJa) "該当する連携アプリはありません。" else "No matching apps.",
+                            color = secondaryTint,
+                        )
+                    }
                 }
 
                 if (!loading && catalog?.cards.isNullOrEmpty()) {
@@ -300,6 +355,7 @@ private fun CredentialStoreWarning(hasLastKnownInventory: Boolean) {
 private fun ConnectorCardView(
     card: ConnectorCard,
     status: ConnectorStatus?,
+    usedByNames: List<String>,
     hasAuthoritativeInventory: Boolean,
     configured: Boolean,
     onConnect: () -> Unit,
@@ -308,6 +364,7 @@ private fun ConnectorCardView(
     val accounts = status?.accounts.orEmpty()
     val connected = status?.connected == true
     val pending = status?.pending == true
+    val isJa = LocalAppStrings.current.isJa
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -316,8 +373,17 @@ private fun ConnectorCardView(
                     Text(card.label, fontWeight = FontWeight.SemiBold)
                     Text(card.blurb, color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
                 }
-                if (pending) Text(if (LocalAppStrings.current.isJa) "接続中…" else "Connecting…", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+                if (pending) Text(if (isJa) "接続中…" else "Connecting…", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
             }
+            Text(
+                text = if (usedByNames.isNotEmpty()) {
+                    if (isJa) "${usedByNames.joinToString("、")} が使用中" else "Used by ${usedByNames.joinToString(", ")}"
+                } else {
+                    if (isJa) "使用中のボットはまだありません" else "No bots using this yet"
+                },
+                color = secondaryTint,
+                style = MaterialTheme.typography.bodySmall,
+            )
 
             when {
                 !hasAuthoritativeInventory -> Text(if (LocalAppStrings.current.isJa) "接続状態不明" else "Connection unknown", color = secondaryTint)
@@ -325,9 +391,20 @@ private fun ConnectorCardView(
                     Text(if (LocalAppStrings.current.isJa) "${card.label} を連携" else "Connect ${card.label}")
                 }
                 accounts.isEmpty() -> {
-                    Text(if (pending) "Connecting…" else "Connected")
+                    val isJa = LocalAppStrings.current.isJa
                     Text(
-                        "Account details are unavailable from this provider. Refresh after authorization finishes.",
+                        if (pending) {
+                            if (isJa) "接続中…" else "Connecting…"
+                        } else {
+                            if (isJa) "連携済み" else "Connected"
+                        },
+                    )
+                    Text(
+                        if (isJa) {
+                            "このプロバイダーからアカウント詳細を取得できません。認証完了後に更新してください。"
+                        } else {
+                            "Account details are unavailable from this provider. Refresh after authorization finishes."
+                        },
                         color = secondaryTint,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -355,7 +432,16 @@ private fun ConnectorAccountRow(account: ConnectorAccount) {
             Text(ConnectedAppsPolicy.statusLabel(account.status), color = secondaryTint, style = MaterialTheme.typography.bodySmall)
             SelectionContainer { Text(account.id, color = secondaryTint, style = MaterialTheme.typography.labelSmall) }
         }
-        Text(if (account.isActive) "Active" else "Pending", color = secondaryTint, style = MaterialTheme.typography.bodySmall)
+        val isJa = LocalAppStrings.current.isJa
+        Text(
+            if (account.isActive) {
+                if (isJa) "有効" else "Active"
+            } else {
+                if (isJa) "保留中" else "Pending"
+            },
+            color = secondaryTint,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
@@ -394,4 +480,10 @@ object ConnectedAppsPolicy {
             card.label.contains(needle, ignoreCase = true) || card.slug.contains(needle, ignoreCase = true)
         }
     }
+}
+
+private enum class ConnectedAppsFilter {
+    ALL,
+    CONNECTED,
+    MCP,
 }

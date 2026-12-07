@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -81,6 +83,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -229,6 +232,9 @@ fun RosterScreen(navigator: CompanionNavigator) {
     // greets you with folders folded.
     var openFolders by rememberSaveable(stateSaver = StringSetSaver) {
         mutableStateOf(setOf(FOLDER_ATTENTION, FOLDER_GROUPS, FOLDER_BOTS))
+    }
+    var collapsedSections by rememberSaveable(stateSaver = StringSetSaver) {
+        mutableStateOf(emptySet<String>())
     }
     val now = remember(state) { System.currentTimeMillis() }
 
@@ -446,12 +452,12 @@ fun RosterScreen(navigator: CompanionNavigator) {
                     val visibleBotIds = state.bots.filter { it.hidden != true }.map { it.id }
                     if (!hasEveryone && visibleBotIds.size >= 2) {
                         item(key = "virtual-everyone") {
-                            val virtualRoom = remember(visibleBotIds) {
+                            val virtualRoom = remember(visibleBotIds, strings.isJa) {
                                 Chat.RoomChat(
                                     Room(
                                         id = "default-group:team",
                                         threadId = "",
-                                        name = "Everyone",
+                                        name = if (strings.isJa) "全員" else "Everyone",
                                         memberIds = visibleBotIds,
                                         defaultResponder = com.openmausbot.companion.core.GroupResponder(kind = "auto"),
                                         bulletin = "",
@@ -494,13 +500,24 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             section.chiefs.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] } +
                             section.bots.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] }
                         if (inSection.isNotEmpty()) {
+                            val collapsed = section.id in collapsedSections
                             item(key = "section-header-${section.id}") {
-                                SectionLabel(
-                                    text = section.name,
-                                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                                DepartmentSectionHeader(
+                                    name = section.name,
+                                    collapsed = collapsed,
+                                    onToggle = {
+                                        collapsedSections = if (collapsed) {
+                                            collapsedSections - section.id
+                                        } else {
+                                            collapsedSections + section.id
+                                        }
+                                    },
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
                                 )
                             }
-                            items(inSection, key = { "section-${section.id}-${it.id}" }) { row(it) }
+                            if (!collapsed) {
+                                items(inSection, key = { "section-${section.id}-${it.id}" }) { row(it) }
+                            }
                         }
                     }
 
@@ -516,6 +533,60 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             }
                         }
                         items(loose, key = { "loose-bot-${it.id}" }) { row(it) }
+                    }
+
+                    // PC-style Tools section for quick access to Automations and Connected apps.
+                    item(key = "tools-header") {
+                        SectionLabel(
+                            text = if (strings.isJa) "ツール" else "Tools",
+                            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                        )
+                    }
+                    item(key = "tools-automations") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { navigator.push(Destination.Routines) }
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_schedule),
+                                contentDescription = null,
+                                tint = secondaryTint,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = strings.threadsAndRoutines,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    item(key = "tools-connected-apps") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { navigator.push(Destination.ConnectedApps) }
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_connect_apps),
+                                contentDescription = null,
+                                tint = secondaryTint,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = strings.connectedApps,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 } else {
                     val showsMessages = searchFilter == SearchFilter.ALL || searchFilter == SearchFilter.MESSAGES
@@ -851,6 +922,11 @@ fun RosterScreen(navigator: CompanionNavigator) {
 
     movingSectionBot?.let { bot ->
         val existingSections = remember(state) { state.sidebarSections.map { it.name } }
+        val inAnySection = remember(state, bot.id) {
+            state.sidebarSections.any { sec ->
+                sec.bots.any { it.id == bot.id } || sec.chiefs.any { it.id == bot.id }
+            }
+        }
         AlertDialog(
             onDismissRequest = { movingSectionBot = null },
             title = { Text(strings.moveToDepartment) },
@@ -865,6 +941,21 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(sec, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (inAnySection) {
+                        TextButton(
+                            onClick = {
+                                movingSectionBot = null
+                                scope.launch { session.assignSection("", listOf(bot.id)) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (strings.isJa) "部署から外す（一般に移動）" else "Remove from department",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                     TextButton(
@@ -991,6 +1082,44 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+@Composable
+private fun DepartmentSectionHeader(
+    name: String,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = if (collapsed) {
+                Icons.AutoMirrored.Filled.KeyboardArrowRight
+            } else {
+                Icons.Filled.KeyboardArrowDown
+            },
+            contentDescription = null,
+            tint = secondaryTint,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = name,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PinnedBotTile(
@@ -1004,16 +1133,16 @@ private fun PinnedBotTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(modifier = Modifier.size(62.dp)) {
+        Box(modifier = Modifier.size(64.dp)) {
             BotAvatar(
                 bot = bot,
-                size = 56.dp,
+                size = 60.dp,
                 state = face,
                 animated = false,
                 modifier = Modifier.align(Alignment.Center),
@@ -1021,7 +1150,7 @@ private fun PinnedBotTile(
             if (chief) {
                 CrownBadge(
                     size = 20.dp,
-                    ringColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ringColor = MaterialTheme.colorScheme.background,
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }
@@ -1030,14 +1159,14 @@ private fun PinnedBotTile(
                 BotStatusBadge(
                     status = tileStatus,
                     size = 12.dp,
-                    ringColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ringColor = MaterialTheme.colorScheme.background,
                     modifier = Modifier.align(Alignment.TopEnd),
                 )
             }
         }
         Text(
             text = bot.name,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

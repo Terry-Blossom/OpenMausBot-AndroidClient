@@ -484,11 +484,11 @@ private fun TextBubble(
     ) {
         // iOS spaces the far side with `Spacer(minLength:)`; a non-filling weight
         // lets the bubble shrink to its text while never crossing that gutter.
-        if (mine) Spacer(Modifier.width(56.dp))
+        if (mine) Spacer(Modifier.width(44.dp))
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .widthIn(max = 640.dp)
+                .widthIn(max = 560.dp)
                 // Room for the tail below, so the next row does not sit on it.
                 .then(
                     if (bubble) {
@@ -545,10 +545,14 @@ private fun TextBubble(
                             )
                         }
                         if (attached.text.isNotEmpty()) {
+                            val chatFontSize = LocalChatFontSize.current
                             SelectionContainer {
                                 Text(
                                     text = attached.text,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = chatFontSize.fontSp.sp,
+                                        lineHeight = chatFontSize.lineHeightSp.sp,
+                                    ),
                                     color = BubbleColor.mineText,
                                 )
                             }
@@ -564,7 +568,7 @@ private fun TextBubble(
                 }
             }
         }
-        if (!mine) Spacer(Modifier.width(44.dp))
+        if (!mine && bubble) Spacer(Modifier.width(12.dp))
     }
 }
 

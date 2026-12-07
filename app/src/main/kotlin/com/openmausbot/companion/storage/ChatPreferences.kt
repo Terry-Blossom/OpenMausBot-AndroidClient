@@ -11,6 +11,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class AppThemeMode(val wireValue: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromWire(value: String?): AppThemeMode =
+            entries.firstOrNull { it.wireValue == value?.lowercase() } ?: SYSTEM
+    }
+}
+
+enum class ChatFontSize(val wireValue: String, val fontSp: Int, val lineHeightSp: Int) {
+    SMALL("small", 13, 20),
+    MEDIUM("medium", 15, 22),
+    LARGE("large", 17, 24);
+
+    companion object {
+        fun fromWire(value: String?): ChatFontSize =
+            entries.firstOrNull { it.wireValue == value?.lowercase() } ?: MEDIUM
+    }
+}
+
 enum class AppLanguage(val code: String, val displayName: String) {
     JA("ja", "日本語"),
     EN("en", "English");
@@ -48,6 +70,12 @@ class ChatPreferences(
     private val _language = MutableStateFlow(AppLanguage.fromCode(prefs.getString(LANGUAGE, null)))
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(AppThemeMode.fromWire(prefs.getString(THEME_MODE, null)))
+    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
+
+    private val _chatFontSize = MutableStateFlow(ChatFontSize.fromWire(prefs.getString(CHAT_FONT_SIZE, null)))
+    val chatFontSize: StateFlow<ChatFontSize> = _chatFontSize.asStateFlow()
+
     private val _quickReplies = MutableStateFlow(loadQuickReplies(_language.value))
     val quickReplies: StateFlow<List<QuickReply>> = _quickReplies.asStateFlow()
 
@@ -70,6 +98,18 @@ class ChatPreferences(
         if (_activityDetail.value == detail && prefs.contains(ACTIVITY_DETAIL)) return
         prefs.edit().putString(ACTIVITY_DETAIL, detail.wireValue).apply()
         _activityDetail.value = detail
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        if (_themeMode.value == mode && prefs.contains(THEME_MODE)) return
+        prefs.edit().putString(THEME_MODE, mode.wireValue).apply()
+        _themeMode.value = mode
+    }
+
+    fun setChatFontSize(size: ChatFontSize) {
+        if (_chatFontSize.value == size && prefs.contains(CHAT_FONT_SIZE)) return
+        prefs.edit().putString(CHAT_FONT_SIZE, size.wireValue).apply()
+        _chatFontSize.value = size
     }
 
     fun setQuickReplies(replies: List<QuickReply>) {
@@ -120,6 +160,8 @@ class ChatPreferences(
         private const val ACTIVITY_DETAIL = "companion.prefs.activityDetail"
         private const val QUICK_REPLIES = "companion.prefs.quickReplies"
         private const val LANGUAGE = "companion.prefs.language"
+        private const val THEME_MODE = "companion.prefs.themeMode"
+        private const val CHAT_FONT_SIZE = "companion.prefs.chatFontSize"
 
         val JAPANESE_DEFAULT_QUICK_REPLIES: List<QuickReply> = listOf(
             QuickReply("default.ja.continue", "続けて", "続けてください", "next"),

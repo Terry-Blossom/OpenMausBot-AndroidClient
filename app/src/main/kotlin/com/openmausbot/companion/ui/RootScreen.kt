@@ -225,7 +225,15 @@ fun CompanionRoot(
         }
     }
 
-    CompanionTheme {
+    val themeMode by LocalCompanion.current.chatPreferences.themeMode.collectAsState()
+    val chatFontSize by LocalCompanion.current.chatPreferences.chatFontSize.collectAsState()
+    val darkTheme = when (themeMode) {
+        com.openmausbot.companion.storage.AppThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+        com.openmausbot.companion.storage.AppThemeMode.LIGHT -> false
+        com.openmausbot.companion.storage.AppThemeMode.DARK -> true
+    }
+
+    CompanionTheme(darkTheme = darkTheme, chatFontSize = chatFontSize) {
         // One place for system insets: the app draws edge to edge, so the
         // Surface fills the whole window (its colour shows through the
         // transparent status and gesture bars) and the content inside it keeps

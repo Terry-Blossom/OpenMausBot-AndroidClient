@@ -146,8 +146,8 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
                 onClick = { selectedTab = 1 },
                 text = {
                     Text(
-                        if (isJa) "実行履歴 (${receipts.size})"
-                        else "Run receipts (${receipts.size})",
+                        if (isJa) "トリガー・履歴 (${receipts.size})"
+                        else "Triggers (${receipts.size})",
                         maxLines = 1,
                     )
                 },

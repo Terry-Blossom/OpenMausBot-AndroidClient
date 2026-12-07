@@ -202,11 +202,11 @@ internal val MessageShape = androidx.compose.foundation.shape.RoundedCornerShape
 object BubbleColor {
     /** What you said. */
     val mine: Color
-        @Composable get() = MaterialTheme.colorScheme.primaryContainer
+        @Composable get() = AppColors.status.bubbleMine
     val mineText: Color
-        @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
+        @Composable get() = AppColors.status.bubbleMineText
 
     /** What a bot said. */
     val theirs: Color
-        @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+        @Composable get() = AppColors.status.bubbleTheirs
 }

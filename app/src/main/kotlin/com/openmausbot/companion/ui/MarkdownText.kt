@@ -87,9 +87,14 @@ private val LocalLinkOpener = compositionLocalOf<((String) -> Unit)?> { null }
 @Composable
 private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
     val muted = secondaryTint
+    val chatFontSize = LocalChatFontSize.current
+    val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = chatFontSize.fontSp.sp,
+        lineHeight = chatFontSize.lineHeightSp.sp,
+    )
     when (block) {
         is MarkdownBlock.Paragraph ->
-            Text(inline(block.text, tail, muted), style = MaterialTheme.typography.bodyLarge)
+            Text(inline(block.text, tail, muted), style = bodyStyle)
 
         is MarkdownBlock.Heading ->
             // Three sizes, not six. A chat bubble is not a document, and an h4
@@ -120,7 +125,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
                         .fillMaxHeight()
                         .background(muted.copy(alpha = 0.4f), RoundedCornerShape(1.5.dp)),
                 )
-                Text(inline(block.text, tail, muted), style = MaterialTheme.typography.bodyLarge, color = muted)
+                Text(inline(block.text, tail, muted), style = bodyStyle, color = muted)
             }
 
         is MarkdownBlock.Code ->
@@ -161,6 +166,11 @@ private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
 
 @Composable
 private fun MarkerRow(symbol: String, indent: Int, text: String, tail: Boolean, muted: Color) {
+    val chatFontSize = LocalChatFontSize.current
+    val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = chatFontSize.fontSp.sp,
+        lineHeight = chatFontSize.lineHeightSp.sp,
+    )
     Row(
         modifier = Modifier.padding(start = (indent * 14).dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -168,11 +178,11 @@ private fun MarkerRow(symbol: String, indent: Int, text: String, tail: Boolean, 
     ) {
         Text(
             text = symbol,
-            style = MaterialTheme.typography.bodyLarge,
+            style = bodyStyle,
             color = muted,
             modifier = Modifier.widthIn(min = 16.dp),
         )
-        Text(inline(text, tail, muted), style = MaterialTheme.typography.bodyLarge)
+        Text(inline(text, tail, muted), style = bodyStyle)
     }
 }
 

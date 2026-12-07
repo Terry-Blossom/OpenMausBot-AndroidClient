@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDirection
 import com.openmausbot.companion.R
+import com.openmausbot.companion.storage.ChatFontSize
 
 /*
  * The palette: neutral greys with white (dark) or black (light) as the only
@@ -94,13 +95,13 @@ private val NeutralLightColors = lightColorScheme(
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFD6E6FA),
     onTertiaryContainer = Color(0xFF0B3A6E),
-    background = Color(0xFFF5F5F5),
+    background = Color(0xFFFCFCFC),
     onBackground = Color(0xFF1C1C1C),
-    surface = Color(0xFFF5F5F5),
+    surface = Color(0xFFFCFCFC),
     onSurface = Color(0xFF1C1C1C),
     surfaceVariant = Color(0xFFEFEFEF),
     onSurfaceVariant = Color(0xFF666666),
-    surfaceTint = Color(0xFFF5F5F5),
+    surfaceTint = Color(0xFFFCFCFC),
     inverseSurface = Color(0xFF1C1C1C),
     inverseOnSurface = Color(0xFFF5F5F5),
     error = Color(0xFFCD2834),
@@ -113,8 +114,8 @@ private val NeutralLightColors = lightColorScheme(
     surfaceBright = Color(0xFFFFFFFF),
     surfaceDim = Color(0xFFEBEBEB),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFAFA),
-    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF5F5F5),
+    surfaceContainer = Color(0xFFEFEFEF),
     surfaceContainerHigh = Color(0xFFFFFFFF),
     surfaceContainerHighest = Color(0xFFE4E4E4),
 )
@@ -145,14 +146,17 @@ data class StatusColors(
     val cmdDiff: Color,
     val cmdRetry: Color,
     val cmdSteer: Color,
+    val bubbleMine: Color,
+    val bubbleMineText: Color,
+    val bubbleTheirs: Color,
 )
 
 private val LightStatusColors = StatusColors(
-    success = Color(0xFF248A3D),
+    success = Color(0xFF007A44),
     onSuccess = Color(0xFFFFFFFF),
     successContainer = Color(0xFFDDF5E3),
     onSuccessContainer = Color(0xFF0B3D17),
-    warning = Color(0xFFC93400),
+    warning = Color(0xFF9C5B00),
     onWarning = Color(0xFFFFFFFF),
     warningContainer = Color(0xFFFFE8D6),
     onWarningContainer = Color(0xFF4A1A00),
@@ -164,14 +168,17 @@ private val LightStatusColors = StatusColors(
     cmdDiff = Color(0xFF16A34A),
     cmdRetry = Color(0xFFCA8A04),
     cmdSteer = Color(0xFFEA580C),
+    bubbleMine = Color(0xFF1C1C1C),
+    bubbleMineText = Color(0xFFFCFCFC),
+    bubbleTheirs = Color(0xFFEFEFEF),
 )
 
 private val DarkStatusColors = StatusColors(
-    success = Color(0xFF30D158),
+    success = Color(0xFF38D591),
     onSuccess = Color(0xFF000000),
     successContainer = Color(0xFF123D1E),
     onSuccessContainer = Color(0xFFC9F5D4),
-    warning = Color(0xFFFF9F0A),
+    warning = Color(0xFFFF9800),
     onWarning = Color(0xFF000000),
     warningContainer = Color(0xFF4A2E00),
     onWarningContainer = Color(0xFFFFE2B8),
@@ -183,9 +190,13 @@ private val DarkStatusColors = StatusColors(
     cmdDiff = Color(0xFF22C55E),
     cmdRetry = Color(0xFFEAB308),
     cmdSteer = Color(0xFFF97316),
+    bubbleMine = Color(0xFF5A5A5A),
+    bubbleMineText = Color(0xFFF5F5F5),
+    bubbleTheirs = Color(0xFF1F1F1F),
 )
 
 private val LocalStatusColors = staticCompositionLocalOf { LightStatusColors }
+internal val LocalChatFontSize = staticCompositionLocalOf { ChatFontSize.MEDIUM }
 
 /** Success and warning colours for the scheme in force: `AppColors.status.warning`. */
 object AppColors {
@@ -288,9 +299,13 @@ private val ContentDirectedTypography: Typography = Typography().run {
 @Composable
 fun CompanionTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    chatFontSize: ChatFontSize = ChatFontSize.MEDIUM,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalStatusColors provides if (darkTheme) DarkStatusColors else LightStatusColors) {
+    CompositionLocalProvider(
+        LocalStatusColors provides if (darkTheme) DarkStatusColors else LightStatusColors,
+        LocalChatFontSize provides chatFontSize,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) NeutralDarkColors else NeutralLightColors,
             typography = ContentDirectedTypography,

@@ -62,6 +62,8 @@ import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.storage.AppLanguage
+import com.openmausbot.companion.storage.AppThemeMode
+import com.openmausbot.companion.storage.ChatFontSize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -282,7 +284,36 @@ fun SettingsScreen(
                 val ctx = LocalContext.current
                 LaunchedEffect(ctx) { UiPreferences.init(ctx) }
                 val showProviderIcons by UiPreferences.showProviderIcons.collectAsState()
+                val themeMode by environment.chatPreferences.themeMode.collectAsState()
+                val chatFontSize by environment.chatPreferences.chatFontSize.collectAsState()
+                val isJa = language == AppLanguage.JA
                 SettingsSection(strings.chatAndDisplay) {
+                    SegmentedSelectorRow(
+                        label = if (isJa) "テーマ" else "Theme",
+                        options = AppThemeMode.entries,
+                        selected = themeMode,
+                        labelOf = { mode ->
+                            when (mode) {
+                                AppThemeMode.SYSTEM -> if (isJa) "システム" else "System"
+                                AppThemeMode.LIGHT -> if (isJa) "ライト" else "Light"
+                                AppThemeMode.DARK -> if (isJa) "ダーク" else "Dark"
+                            }
+                        },
+                        onSelect = { environment.chatPreferences.setThemeMode(it) },
+                    )
+                    SegmentedSelectorRow(
+                        label = if (isJa) "文字サイズ" else "Text size",
+                        options = ChatFontSize.entries,
+                        selected = chatFontSize,
+                        labelOf = { size ->
+                            when (size) {
+                                ChatFontSize.SMALL -> if (isJa) "小" else "S"
+                                ChatFontSize.MEDIUM -> if (isJa) "中" else "M"
+                                ChatFontSize.LARGE -> if (isJa) "大" else "L"
+                            }
+                        },
+                        onSelect = { environment.chatPreferences.setChatFontSize(it) },
+                    )
                     SettingsRow(strings.activityDetail, localizedActivityLabel(activityDetail, language))
                     SettingsButton(strings.changeActivityDetail) { choosingActivity = true }
                     SettingsButton(strings.quickReplies) { editingQuickReplies = true }
@@ -571,6 +602,51 @@ private fun SettingsSection(title: String?, content: @Composable () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             content()
+        }
+    }
+}
+
+@Composable
+private fun <T> SegmentedSelectorRow(
+    label: String,
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                        .clickable { onSelect(option) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = labelOf(option),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }

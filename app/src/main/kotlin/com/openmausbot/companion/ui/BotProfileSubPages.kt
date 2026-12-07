@@ -202,6 +202,15 @@ private fun MemorySubPage(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
+            text = if (isJa) {
+                "記憶していること — ここで確認・編集できます。"
+            } else {
+                "What it remembers — review or edit below."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = secondaryTint,
+        )
+        Text(
             text = if (isJa) "長期記憶 (MEMORY.md)" else "Long-term memory (MEMORY.md)",
             style = MaterialTheme.typography.labelLarge,
             color = secondaryTint,
@@ -212,17 +221,41 @@ private fun MemorySubPage(
             modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp),
             placeholder = { Text(strings.noneLabel) },
         )
-        Button(
-            onClick = {
-                scope.launch {
-                    saving = true
-                    session.saveBotMemoryFile(bot.id, "MEMORY.md", memoryText)
-                    saving = false
-                }
-            },
-            enabled = !saving,
-        ) {
-            Text(strings.save)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        saving = true
+                        session.saveBotMemoryFile(bot.id, "MEMORY.md", memoryText)
+                        saving = false
+                    }
+                },
+                enabled = !saving,
+            ) {
+                Text(strings.save)
+            }
+            OutlinedButton(
+                onClick = {
+                    val tidied = memoryText
+                        .lines()
+                        .map { it.trimEnd() }
+                        .filterIndexed { index, line ->
+                            line.isNotBlank() || (index > 0 && memoryText.lines()[index - 1].isNotBlank())
+                        }
+                        .distinct()
+                        .joinToString("\n")
+                        .trim()
+                    memoryText = tidied
+                    scope.launch {
+                        saving = true
+                        session.saveBotMemoryFile(bot.id, "MEMORY.md", tidied)
+                        saving = false
+                    }
+                },
+                enabled = !saving && memoryText.isNotBlank(),
+            ) {
+                Text(if (isJa) "メモリーを整理" else "Tidy memory")
+            }
         }
 
         HorizontalDivider(color = AppColors.hairline)
@@ -638,10 +671,10 @@ private fun WhereWorksSubPage(
 ) {
     val scope = rememberCoroutineScope()
     val options = listOf(
-        null to if (isJa) "自動（デフォルト）" else "Automatic (default)",
+        null to if (isJa) "お任せ（デフォルト）" else "Let it choose (default)",
         "maus" to if (isJa) "このコンピューター" else "This computer",
-        "cloud" to if (isJa) "クラウドデスクトップ" else "Cloud desktop",
-        "browser" to if (isJa) "ブラウザ" else "Browser",
+        "cloud" to if (isJa) "専用デスクトップ" else "Cloud",
+        "browser" to if (isJa) "ブラウザー" else "Browser",
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (value, label) ->
