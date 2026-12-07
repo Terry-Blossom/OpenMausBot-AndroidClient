@@ -287,6 +287,7 @@ fun PairingScreen(onCancel: () -> Unit) {
         val selected = pending
         if (selected != null) {
             CodeSection(
+                isJa = isJa,
                 confirmation = PairingConfirmation.of(selected, secrets),
                 code = code,
                 onCodeChange = { value ->
@@ -326,6 +327,7 @@ fun PairingScreen(onCancel: () -> Unit) {
                 },
             ) {
                 DiscoverySection(
+                    isJa = isJa,
                     discovery = discovery,
                     searchedLongEnough = searchedLongEnough,
                     onChoose = { service ->
@@ -333,8 +335,12 @@ fun PairingScreen(onCancel: () -> Unit) {
                         failure = null
                         val connection = service.toConnection()
                         if (connection == null) {
-                            failure = "That computer did not answer with an address. " +
-                                "Enter the address shown in Phone settings instead."
+                            failure = if (isJa) {
+                                "そのコンピューターからアドレスが返されませんでした。PC 側の「設定 → デバイス」に表示されているアドレスを入力してください。"
+                            } else {
+                                "That computer did not answer with an address. " +
+                                    "Enter the address shown in Phone settings instead."
+                            }
                         } else {
                             openPending(connection, fromScan = false)
                         }
@@ -344,14 +350,19 @@ fun PairingScreen(onCancel: () -> Unit) {
                 // describes is the thing on screen.
                 if (permissionSnapshot.discoveryNeedsRequest) {
                     Text(
-                        text = "Searching this network needs " +
-                            "${permissionSnapshot.missingDiscovery.joinToString()}, which is " +
-                            "still off. The QR code and the address below work without it.",
+                        text = if (isJa) {
+                            "このネットワークの検索には ${permissionSnapshot.missingDiscovery.joinToString()} の許可が必要です。オフのままでも QR コードや下のアドレス入力から接続できます。"
+                        } else {
+                            "Searching this network needs " +
+                                "${permissionSnapshot.missingDiscovery.joinToString()}, which is " +
+                                "still off. The QR code and the address below work without it."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTint,
                     )
                 }
                 ManualSection(
+                    isJa = isJa,
                     address = manualAddress,
                     onAddressChange = { manualAddress = it },
                     onContinue = {
@@ -460,12 +471,13 @@ private fun SetupSection(isJa: Boolean = false, onScan: () -> Unit) {
 
 @Composable
 private fun DiscoverySection(
+    isJa: Boolean = false,
     discovery: DiscoveryState,
     searchedLongEnough: Boolean,
     onChoose: (DiscoveredService) -> Unit,
 ) {
     val active = discovery as? DiscoveryState.Active
-    SectionCard(title = "On this network") {
+    SectionCard(title = if (isJa) "同じネットワーク上" else "On this network") {
         val problem = active?.failure
         when {
             problem != null -> Text(problem, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
@@ -476,7 +488,7 @@ private fun DiscoverySection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("Looking…", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+                    Text(if (isJa) "検索中…" else "Looking…", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (searchedLongEnough) {
                     // NSD is multicast: it does not cross subnets, and guest
@@ -484,17 +496,25 @@ private fun DiscoverySection(
                     // Different Wi-Fi on the two devices is by far the most
                     // common reason this list stays empty.
                     Text(
-                        text = "Nothing found yet. Check that this phone and your computer are on " +
-                            "the same Wi-Fi network — a guest network often blocks them from seeing " +
-                            "each other. You can always enter the address below instead.",
+                        text = if (isJa) {
+                            "まだ見つかりません。スマートフォンとコンピューターが同じ Wi-Fi ネットワークに接続されているか確認してください（ゲストネットワークでは端末同士の通信がブロックされることがあります）。下のアドレス入力から直接接続することもできます。"
+                        } else {
+                            "Nothing found yet. Check that this phone and your computer are on " +
+                                "the same Wi-Fi network — a guest network often blocks them from seeing " +
+                                "each other. You can always enter the address below instead."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTint,
                     )
                     // The honest answer when a network refuses to cooperate.
                     Text(
-                        text = "If it never appears, install Tailscale on both and sign in to the " +
-                            "same account — Phone settings will then show a name ending in " +
-                            ".ts.net to enter below.",
+                        text = if (isJa) {
+                            "見つからない場合は、両方の端末に Tailscale をインストールして同じアカウントでサインインすると、「設定 → デバイス」に表示される .ts.net のアドレスで接続できます。"
+                        } else {
+                            "If it never appears, install Tailscale on both and sign in to the " +
+                                "same account — Phone settings will then show a name ending in " +
+                                ".ts.net to enter below."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTint,
                     )
@@ -517,15 +537,16 @@ private fun DiscoverySection(
 
 @Composable
 private fun ManualSection(
+    isJa: Boolean = false,
     address: String,
     onAddressChange: (String) -> Unit,
     onContinue: () -> Unit,
 ) {
-    SectionCard(title = "Or enter the address") {
+    SectionCard(title = if (isJa) "またはアドレスを入力" else "Or enter the address") {
         OutlinedTextField(
             value = address,
             onValueChange = onAddressChange,
-            placeholder = { Text("https://mac.example or 192.168.1.42:8810") },
+            placeholder = { Text(if (isJa) "https://mac.example または 192.168.1.42:8810" else "https://mac.example or 192.168.1.42:8810") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
@@ -535,12 +556,16 @@ private fun ManualSection(
             enabled = address.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Continue")
+            Text(if (isJa) "続ける" else "Continue")
         }
         Text(
-            text = "Whatever Phone settings on your computer shows — a secure https:// " +
-                "address, an address on this network, or a Tailscale name like " +
-                "macbook.tail1234.ts.net:8810.",
+            text = if (isJa) {
+                "PC 側の「設定 → デバイス」に表示されているアドレス（https://...、ローカル IP、または macbook.tail1234.ts.net:8810 など）を入力してください。"
+            } else {
+                "Whatever Phone settings on your computer shows — a secure https:// " +
+                    "address, an address on this network, or a Tailscale name like " +
+                    "macbook.tail1234.ts.net:8810."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = secondaryTint,
         )
@@ -549,6 +574,7 @@ private fun ManualSection(
 
 @Composable
 private fun CodeSection(
+    isJa: Boolean = false,
     confirmation: PairingConfirmation,
     code: String,
     onCodeChange: (String) -> Unit,
@@ -556,18 +582,30 @@ private fun CodeSection(
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    SectionCard(title = "Confirm computer") {
+    SectionCard(title = if (isJa) "コンピューターの確認" else "Confirm computer") {
         // Name and address sit above the branch, as they do in `PairingView.swift`:
         // the user is confirming which computer at which address, and that is the
         // same question whether the credential came from a QR code or the six
         // digits are about to be typed.
         Text(confirmation.name, style = MaterialTheme.typography.titleMedium)
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("Address", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+            Text(if (isJa) "アドレス" else "Address", color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.weight(1f))
             Text(confirmation.address, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
         }
-        Text(confirmation.notice, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+        val localizedNotice = if (!isJa) {
+            confirmation.notice
+        } else {
+            when (confirmation.step) {
+                is PairingConfirmation.Step.Confirm ->
+                    "今スキャンした QR コードのコンピューターである場合のみ続行してください。信頼できる Wi-Fi ネットワークまたは Tailnet を使用してください。"
+                PairingConfirmation.Step.EnterCode ->
+                    "PC またはサーバーに表示されているペアリングコードを入力してください："
+                PairingConfirmation.Step.Rescan ->
+                    "アプリが再起動されたため、もう一度 QR コードをスキャンしてください。"
+            }
+        }
+        Text(localizedNotice, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
 
         when (val step = confirmation.step) {
             is PairingConfirmation.Step.Confirm -> Button(
@@ -578,7 +616,7 @@ private fun CodeSection(
                 if (pairing) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Pair with this computer")
+                    Text(if (isJa) "このコンピューターとペアリング" else "Pair with this computer")
                 }
             }
 
@@ -586,7 +624,7 @@ private fun CodeSection(
                 OutlinedTextField(
                     value = code,
                     onValueChange = onCodeChange,
-                    placeholder = { Text("6-digit or ABCD-EFGH-JKLM code") },
+                    placeholder = { Text(if (isJa) "6桁または ABCD-EFGH-JKLM のコード" else "6-digit or ABCD-EFGH-JKLM code") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     textStyle = MaterialTheme.typography.headlineSmall.copy(
@@ -606,7 +644,7 @@ private fun CodeSection(
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Text("Connect")
+                        Text(if (isJa) "接続" else "Connect")
                     }
                 }
             }
@@ -619,7 +657,7 @@ private fun CodeSection(
         }
 
         OutlinedButton(onClick = onCancel, enabled = !pairing, modifier = Modifier.fillMaxWidth()) {
-            Text("Choose a different computer")
+            Text(if (isJa) "別のコンピューターを選択" else "Choose a different computer")
         }
     }
 }
