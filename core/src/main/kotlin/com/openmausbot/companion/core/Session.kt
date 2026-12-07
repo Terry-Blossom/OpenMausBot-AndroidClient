@@ -1997,10 +1997,10 @@ class Session(
         runCatchingApi { it.saveBotThreadMemory(botId, threadId, content); true } ?: false
 
     suspend fun fetchBotMemoryMine(botId: String): BotMemoryMineResponse? =
-        runCatchingApi { it.botMemoryMine(botId) }
+        runCatchingApi(suppressNotFound = true) { it.botMemoryMine(botId) }
 
     suspend fun fetchTeamMemory(botId: String): BotMemoryTeamResponse? =
-        runCatchingApi { it.teamMemory(botId) }
+        runCatchingApi(suppressNotFound = true) { it.teamMemory(botId) }
 
     suspend fun deleteTeamMemory(botId: String, itemId: String): Boolean =
         runCatchingApi { it.deleteTeamMemory(botId, itemId); true } ?: false
@@ -2023,13 +2023,20 @@ class Session(
     suspend fun shareTask(botId: String, threadId: String): ShareTaskResponse? =
         runCatchingApi { it.shareTask(botId, threadId) }
 
-    private suspend inline fun <T> runCatchingApi(crossinline block: suspend (CompanionClient) -> T): T? {
+    private suspend inline fun <T> runCatchingApi(
+        suppressNotFound: Boolean = false,
+        crossinline block: suspend (CompanionClient) -> T,
+    ): T? {
         val activeClient = client ?: return null
         return try {
             block(activeClient)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            val msg = error.message.orEmpty()
+            val isNotFound = msg.contains("no route:", ignoreCase = true) || msg.contains("404")
+            if (!(suppressNotFound && isNotFound)) {
+                _actionError.value = error.message
+            }
             null
         }
     }
