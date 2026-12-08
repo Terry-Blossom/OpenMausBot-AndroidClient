@@ -1,11 +1,14 @@
 package com.openmausbot.companion.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -20,11 +23,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
+import java.util.Locale
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
@@ -128,39 +141,200 @@ private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
                 Text(inline(block.text, tail, muted), style = bodyStyle, color = muted)
             }
 
-        is MarkdownBlock.Code ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(muted.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                block.language?.takeIf { it.isNotEmpty() }?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = muted,
-                    )
-                }
-                // Horizontal scroll rather than wrapping: wrapped code is harder
-                // to read than code you have to push sideways, and indentation is
-                // most of what a snippet is saying.
-                // Selection is the caller's to grant: a settled bubble wraps this
-                // whole block in a SelectionContainer, and the live one must not.
-                Text(
-                    text = buildAnnotatedString {
-                        append(block.text)
-                        appendCaret(tail, muted)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                )
-            }
+        is MarkdownBlock.Code -> MarkdownCodeBlock(
+            language = block.language,
+            text = block.text,
+            tail = tail,
+            muted = muted,
+        )
+
+        is MarkdownBlock.Table -> MarkdownTableBlock(
+            headers = block.headers,
+            rows = block.rows,
+            muted = muted,
+        )
 
         MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 2.dp))
+    }
+}
+
+@Composable
+private fun MarkdownCodeBlock(
+    language: String?,
+    text: String,
+    tail: Boolean,
+    muted: Color,
+) {
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    val isJa = remember { Locale.getDefault().language == "ja" }
+    var wrapped by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    val lineCount = remember(text) { text.count { it == '\n' } + 1 }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(12.dp)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = language?.takeIf { it.isNotBlank() } ?: "code",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = FontFamily.Monospace,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (isJa) "${lineCount}行" else "$lineCount lines",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = muted,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (wrapped) {
+                    if (isJa) "折り返し中" else "Wrapped"
+                } else {
+                    if (isJa) "折り返し" else "Wrap"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                color = if (wrapped) MaterialTheme.colorScheme.primary else muted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { wrapped = !wrapped }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            Text(
+                text = if (copied) {
+                    if (isJa) "コピー済み" else "Copied"
+                } else {
+                    if (isJa) "コピー" else "Copy"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                color = if (copied) AppColors.status.success else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        clipboard.setText(AnnotatedString(text))
+                        copied = true
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        HorizontalDivider(color = AppColors.hairline)
+        Text(
+            text = buildAnnotatedString {
+                append(text)
+                appendCaret(tail, muted)
+            },
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                fontFamily = FontFamily.Monospace,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (wrapped) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun MarkdownTableBlock(
+    headers: List<String>,
+    rows: List<List<String>>,
+    muted: Color,
+) {
+    val colCount = headers.size.coerceAtLeast(1)
+    val colWidths = remember(headers, rows) {
+        List(colCount) { col ->
+            val maxChars = maxOf(
+                headers.getOrElse(col) { "" }.length,
+                rows.maxOfOrNull { it.getOrElse(col) { "" }.length } ?: 0,
+            )
+            (maxChars * 9 + 28).coerceIn(84, 220).dp
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(12.dp))
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        Column(modifier = Modifier.width(IntrinsicSize.Max)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                headers.forEachIndexed { col, header ->
+                    Text(
+                        text = inline(header, tail = false, muted = muted),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .width(colWidths[col])
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
+                }
+            }
+            HorizontalDivider(color = AppColors.hairline)
+            rows.forEachIndexed { rowIdx, row ->
+                val zebraBg = if (rowIdx % 2 == 1) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    Color.Transparent
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(zebraBg),
+                ) {
+                    for (col in 0 until colCount) {
+                        Text(
+                            text = inline(row.getOrElse(col) { "" }, tail = false, muted = muted),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .width(colWidths[col])
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                if (rowIdx < rows.lastIndex) {
+                    HorizontalDivider(color = AppColors.hairline.copy(alpha = 0.5f))
+                }
+            }
+        }
     }
 }
 

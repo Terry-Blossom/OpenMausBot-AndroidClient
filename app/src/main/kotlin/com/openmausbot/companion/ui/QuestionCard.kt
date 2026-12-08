@@ -153,14 +153,19 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val isJa = LocalAppStrings.current.isJa
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${chat.name} has a question",
+                if (isJa) "${chat.name} からの質問" else "${chat.name} has a question",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             if (questions.size > 1 && !settled) {
-                Text("$answeredCount of ${questions.size}", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+                Text(
+                    if (isJa) "$answeredCount / ${questions.size}" else "$answeredCount of ${questions.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryTint,
+                )
             }
         }
 
@@ -227,7 +232,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
                 )
                 SelectionContainer {
                     Text(
-                        answer?.let(AskQuestionAnswer::withoutPreamble) ?: "Answered",
+                        answer?.let(AskQuestionAnswer::withoutPreamble) ?: if (isJa) "回答済み" else "Answered",
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTint,
                     )
@@ -260,7 +265,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
             }
             if (current.options.isNotEmpty()) HorizontalDivider()
             ChoiceRow(
-                label = "Other",
+                label = if (isJa) "その他" else "Other",
                 detail = null,
                 checked = other[index] == true,
                 multi = current.allowsMultiple,
@@ -290,7 +295,11 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
             enabled = complete && !answering,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (questions.size > 1) "Submit answers" else "Submit answer")
+            Text(
+                if (isJa) "回答を送信"
+                else if (questions.size > 1) "Submit answers"
+                else "Submit answer",
+            )
         }
     }
 }

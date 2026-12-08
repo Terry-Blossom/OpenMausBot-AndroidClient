@@ -294,22 +294,26 @@ internal fun HomeRow(
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = chat.displayName(strings.isJa),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (showProviderIcon && chat is Chat.BotChat) {
-                    Spacer(Modifier.width(6.dp))
-                    ProviderBadge(
-                        provider = "${chat.bot.modelSelection.instanceId} ${chat.bot.modelSelection.model}",
-                        size = 15.dp,
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = chat.displayName(strings.isJa),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (showProviderIcon && chat is Chat.BotChat) {
+                        Spacer(Modifier.width(6.dp))
+                        ProviderBadge(
+                            provider = "${chat.bot.modelSelection.instanceId} ${chat.bot.modelSelection.model}",
+                            size = 15.dp,
+                        )
+                    }
                 }
-                Spacer(Modifier.weight(1f))
                 if (time.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Text(

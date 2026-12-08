@@ -846,6 +846,14 @@ class CompanionClient(
         makeRequest("DELETE", "/api/groups/${segment(groupId)}/tasks/${segment(threadId)}"),
     ).group
 
+    suspend fun roomThreadsSummary(groupId: String, archived: Boolean = false): RoomThreadsSummaryResponse = send(
+        makeRequest(
+            "GET",
+            "/api/groups/${segment(groupId)}/threads/summary",
+            query = if (archived) listOf("archived" to "1") else emptyList(),
+        ),
+    )
+
     suspend fun interrupt(botId: String, threadId: String? = null) {
         sendUnit(makeRequest("POST", "/api/bots/${segment(botId)}/interrupt", body = jsonBody("threadId" to threadId)))
     }

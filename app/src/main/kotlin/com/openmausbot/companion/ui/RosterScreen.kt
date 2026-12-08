@@ -370,65 +370,6 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 item(key = "status") { StatusBanner() }
 
                 if (!searchingNow) {
-                    item(key = "inbox-row") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .pressable(
-                                    onClick = {
-                                        haptics.play(TactileAction.OPEN_UPDATES)
-                                        showingUpdates = true
-                                    },
-                                    onClickLabel = strings.inbox,
-                                )
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                InboxTrayIcon(
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    size = 19.dp,
-                                )
-                            }
-                            Text(
-                                text = strings.inbox,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            val inboxBadgeCount = remember(attention, updates) {
-                                val attentionNeedsUser = attention.count {
-                                    it.task.activity == "waiting-on-you" || it.task.unread == true
-                                }
-                                val updatesNeedsUser = updates.count {
-                                    it.kind == UpdateKind.NEEDS_YOU || it.kind == UpdateKind.TO_REVIEW
-                                }
-                                maxOf(attentionNeedsUser, updatesNeedsUser)
-                            }
-                            if (inboxBadgeCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.error)
-                                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = inboxBadgeCount.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     if (pinnedTiles.isNotEmpty()) {
                         items(pinnedTiles.chunked(3), key = { rowBots -> "pinned-row-${rowBots.joinToString("-") { it.id }}" }) { rowBots ->
                             Row(
@@ -677,6 +618,72 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 ) {
                     Spacer(Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val forYouCount = remember(attention, updates) {
+                            val waitingCount = attention.count { it.task.activity == "waiting-on-you" }
+                            val needsYouUpdates = updates.count { it.kind == UpdateKind.NEEDS_YOU }
+                            maxOf(waitingCount, needsYouUpdates)
+                        }
+                        val hasActivityUnread = remember(attention, updates) {
+                            attention.any { it.task.unread == true } ||
+                                updates.any { it.kind == UpdateKind.TO_REVIEW }
+                        }
+                        val hasWorkingBot = remember(state.bots, state.rooms) {
+                            state.bots.any { it.hidden != true && it.busy == true } ||
+                                state.rooms.any { it.busyBotId != null }
+                        }
+                        TouchTarget(
+                            onClick = {
+                                haptics.play(TactileAction.OPEN_UPDATES)
+                                showingUpdates = true
+                            },
+                            size = CHROME_BUTTON,
+                            contentDescription = strings.inbox,
+                        ) {
+                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                InboxTrayIcon(
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    size = 21.dp,
+                                )
+                                if (forYouCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .clip(CircleShape)
+                                            .background(AppColors.status.warning)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (forYouCount > 9) "9+" else forYouCount.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                lineHeight = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = Color.White,
+                                        )
+                                    }
+                                } else if (hasActivityUnread) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.tertiary),
+                                    )
+                                }
+                                if (hasWorkingBot) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(AppColors.status.success)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
+                                    )
+                                }
+                            }
+                        }
                         TouchTarget(
                             onClick = {
                                 haptics.play(TactileAction.OPEN_SEARCH)

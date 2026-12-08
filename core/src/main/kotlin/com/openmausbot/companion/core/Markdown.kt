@@ -7,6 +7,7 @@ sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class Code(val language: String?, val text: String) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
+    data class Table(val headers: List<String>, val rows: List<List<String>>) : MarkdownBlock
     data object Rule : MarkdownBlock
 }
 
@@ -75,6 +76,27 @@ object Markdown {
                 continue
             }
 
+            // GFM pipe table: header row + separator row (e.g. | --- | --- |) + body rows.
+            if (index < lines.size && isPipeRow(trimmed) && isTableSeparator(lines[index].trim())) {
+                val headers = splitTableCells(trimmed)
+                val sepCells = splitTableCells(lines[index].trim())
+                if (headers.isNotEmpty() && sepCells.size >= headers.size) {
+                    flushParagraph()
+                    index++ // consume separator row
+                    val rows = mutableListOf<List<String>>()
+                    while (index < lines.size) {
+                        val rowTrimmed = lines[index].trim()
+                        if (rowTrimmed.isEmpty() || !isPipeRow(rowTrimmed)) break
+                        val cells = splitTableCells(rowTrimmed)
+                        val normalized = List(headers.size) { col -> cells.getOrElse(col) { "" } }
+                        rows += normalized
+                        index++
+                    }
+                    blocks += MarkdownBlock.Table(headers, rows)
+                    continue
+                }
+            }
+
             paragraph += trimmed
         }
         flushParagraph()
@@ -106,5 +128,24 @@ object Markdown {
             }
         }
         return null
+    }
+
+    private fun isPipeRow(trimmed: String): Boolean = trimmed.contains('|')
+
+    private fun isTableSeparator(trimmed: String): Boolean {
+        if (!trimmed.contains('|') || !trimmed.contains('-')) return false
+        val cells = splitTableCells(trimmed)
+        if (cells.isEmpty()) return false
+        return cells.all { cell ->
+            val core = cell.trim()
+            core.isNotEmpty() && core.all { it == '-' || it == ':' } && core.contains('-')
+        }
+    }
+
+    private fun splitTableCells(trimmed: String): List<String> {
+        val stripped = trimmed
+            .removePrefix("|")
+            .removeSuffix("|")
+        return stripped.split('|').map { it.trim() }
     }
 }

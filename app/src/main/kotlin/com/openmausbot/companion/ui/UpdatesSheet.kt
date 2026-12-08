@@ -158,6 +158,8 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
     var selectedTab by remember { mutableStateOf(0) }
     var inboxView by remember { mutableStateOf<InboxView?>(null) }
     var loadingInbox by remember { mutableStateOf(true) }
+    var markedReadIds by remember { mutableStateOf(setOf<String>()) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         loadingInbox = true
@@ -165,43 +167,103 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
         loadingInbox = false
     }
 
+    fun resolveChatForRow(row: com.openmausbot.companion.core.InboxRow): Chat? =
+        row.botId?.let { bid ->
+            val bot = state.bots.firstOrNull { it.id == bid } ?: return@let null
+            val tid = row.threadId
+            Chat.BotChat(if (tid != null) bot.forTask(tid) ?: bot else bot)
+        } ?: row.threadId?.let { tid ->
+            state.bots.firstOrNull { b -> b.threadId == tid || b.tasks.orEmpty().any { it.threadId == tid } }
+                ?.let { b -> Chat.BotChat(b.forTask(tid) ?: b) }
+                ?: state.rooms.firstOrNull { it.threadId == tid }?.let { Chat.RoomChat(it) }
+        }
+
     val updates = remember(state) { state.updates }
     val summaries = remember(state, activityDetail, isJa) { state.chatSummaries(activityDetail, isJa) }
-    val inboxItems = remember(updates) {
-        updates.filter { it.kind == UpdateKind.NEEDS_YOU || it.chat.unread }
+    val rowIdByConv = remember(inboxView, state.bots, state.rooms) {
+        inboxView?.rows.orEmpty().mapNotNull { row ->
+            val chat = resolveChatForRow(row) ?: return@mapNotNull null
+            chat.conversationId to row.id
+        }.toMap()
     }
-    val activeItems = remember(updates) {
-        updates.filter { it.kind == UpdateKind.WORKING || it.chat.busy }
-    }
-    val doneItems = remember(updates, summaries, inboxView, state.bots, state.rooms, strings.doneTab) {
-        val fromServerInbox = inboxView?.rows.orEmpty()
-            .filter { it.tab == "done" }
+
+    // Tab 0: あなた宛て (For you) — approvals, questions, waiting-on-you, mentions/direct messages
+    val forYouItems = remember(updates, inboxView, state.bots, state.rooms, markedReadIds, isJa) {
+        val localNeedsYou = updates.filter {
+            it.kind == UpdateKind.NEEDS_YOU && it.chat.conversationId !in markedReadIds
+        }
+        val seen = localNeedsYou.map { it.chat.conversationId }.toMutableSet()
+        val serverForYou = inboxView?.rows.orEmpty()
+            .filter { row ->
+                row.done != true &&
+                    (row.tab == "needs-you" || (row.tab == "info" && row.kind != "result"))
+            }
             .sortedByDescending { it.at }
             .mapNotNull { row ->
-                val targetChat: Chat? = row.botId?.let { bid ->
-                    val bot = state.bots.firstOrNull { it.id == bid } ?: return@let null
-                    val tid = row.threadId
-                    Chat.BotChat(if (tid != null) bot.forTask(tid) ?: bot else bot)
-                } ?: row.threadId?.let { tid ->
-                    state.bots.firstOrNull { b -> b.threadId == tid || b.tasks.orEmpty().any { it.threadId == tid } }
-                        ?.let { b -> Chat.BotChat(b.forTask(tid) ?: b) }
-                        ?: state.rooms.firstOrNull { it.threadId == tid }?.let { Chat.RoomChat(it) }
-                }
-                targetChat?.let { chat ->
-                    ChatUpdate(
-                        chat = chat,
-                        kind = UpdateKind.TO_REVIEW,
-                        line = row.text?.takeIf { it.isNotBlank() }
-                            ?: row.title?.takeIf { it.isNotBlank() }
-                            ?: strings.doneTab,
-                    )
-                }
+                val chat = resolveChatForRow(row) ?: return@mapNotNull null
+                if (chat.conversationId in markedReadIds || !seen.add(chat.conversationId)) return@mapNotNull null
+                ChatUpdate(
+                    chat = chat,
+                    kind = UpdateKind.NEEDS_YOU,
+                    line = row.text?.takeIf { it.isNotBlank() }
+                        ?: row.title?.takeIf { it.isNotBlank() }
+                        ?: if (isJa) "あなた宛て" else "For you",
+                )
             }
-        val fromUpdates = updates.filter { it.kind == UpdateKind.TO_REVIEW && !it.chat.busy }
-        val seenIds = (fromServerInbox + fromUpdates).map { it.chat.conversationId }.toSet()
-        // Include idle bots/threads even if their transcript has not been loaded on the phone yet.
-        val completedSummaries = summaries
-            .filter { !it.chat.busy && it.chat.conversationId !in seenIds }
+        localNeedsYou + serverForYou
+    }
+
+    val forYouIds = remember(forYouItems) { forYouItems.map { it.chat.conversationId }.toSet() }
+
+    // Tab 1: アクティビティ (Activity) — working threads, unread replies/results
+    val activityItems = remember(updates, inboxView, state.bots, state.rooms, forYouIds, markedReadIds, isJa) {
+        val localActivity = updates.filter {
+            it.chat.conversationId !in forYouIds &&
+                it.chat.conversationId !in markedReadIds &&
+                (it.kind == UpdateKind.WORKING || it.kind == UpdateKind.TO_REVIEW || it.chat.busy || it.chat.unread)
+        }
+        val seen = localActivity.map { it.chat.conversationId }.toMutableSet()
+        val serverActivity = inboxView?.rows.orEmpty()
+            .filter { row -> row.done != true && row.tab == "info" && row.kind == "result" }
+            .sortedByDescending { it.at }
+            .mapNotNull { row ->
+                val chat = resolveChatForRow(row) ?: return@mapNotNull null
+                if (chat.conversationId in forYouIds || chat.conversationId in markedReadIds || !seen.add(chat.conversationId)) {
+                    return@mapNotNull null
+                }
+                ChatUpdate(
+                    chat = chat,
+                    kind = UpdateKind.TO_REVIEW,
+                    line = row.text?.takeIf { it.isNotBlank() }
+                        ?: row.title?.takeIf { it.isNotBlank() }
+                        ?: if (isJa) "アクティビティ" else "Activity",
+                )
+            }
+        localActivity + serverActivity
+    }
+
+    // Tab 2: 既読 (Read) — done inbox rows, items marked read, and settled non-busy chats
+    val readItems = remember(updates, summaries, inboxView, state.bots, state.rooms, markedReadIds, isJa) {
+        val readLabel = if (isJa) "既読" else "Read"
+        val fromServerDone = inboxView?.rows.orEmpty()
+            .filter { it.done == true || it.tab == "done" }
+            .sortedByDescending { it.at }
+            .mapNotNull { row ->
+                val chat = resolveChatForRow(row) ?: return@mapNotNull null
+                ChatUpdate(
+                    chat = chat,
+                    kind = UpdateKind.TO_REVIEW,
+                    line = row.text?.takeIf { it.isNotBlank() }
+                        ?: row.title?.takeIf { it.isNotBlank() }
+                        ?: readLabel,
+                )
+            }
+        val seenIds = fromServerDone.map { it.chat.conversationId }.toMutableSet()
+        val fromMarked = updates
+            .filter { it.chat.conversationId in markedReadIds && seenIds.add(it.chat.conversationId) }
+            .map { it.copy(kind = UpdateKind.TO_REVIEW) }
+        val settledSummaries = summaries
+            .filter { !it.chat.busy && (!it.chat.unread || it.chat.conversationId in markedReadIds) && it.chat.conversationId !in seenIds }
             .sortedByDescending { summary ->
                 if (summary.lastActivity > 0) summary.lastActivity
                 else when (val c = summary.chat) {
@@ -216,15 +278,16 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                 ChatUpdate(
                     chat = summary.chat,
                     kind = UpdateKind.TO_REVIEW,
-                    line = summary.preview.ifBlank { strings.doneTab },
+                    line = summary.preview.ifBlank { readLabel },
                 )
             }
-        fromServerInbox + fromUpdates + completedSummaries
+        fromServerDone + fromMarked + settledSummaries
     }
+
     val shown = when (selectedTab) {
-        0 -> inboxItems
-        1 -> activeItems
-        else -> doneItems
+        0 -> forYouItems
+        1 -> activityItems
+        else -> readItems
     }
     val faces = remember(state, shown) {
         shown.associate { it.id to MausState.forChat(it.chat, state) }
@@ -235,7 +298,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // 3-tab bar matching PC Inbox popup
+            // 3-tab bar matching PC Inbox: あなた宛て / アクティビティ / 既読
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -246,9 +309,9 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val tabs = listOf(
-                    Triple(0, strings.inbox, inboxItems.size),
-                    Triple(1, strings.activeThreads, activeItems.size),
-                    Triple(2, strings.doneTab, doneItems.size),
+                    Triple(0, if (isJa) "あなた宛て" else "For you", forYouItems.size),
+                    Triple(1, if (isJa) "アクティビティ" else "Activity", activityItems.size),
+                    Triple(2, if (isJa) "既読" else "Read", readItems.size),
                 )
                 tabs.forEach { (index, title, count) ->
                     val active = selectedTab == index
@@ -258,12 +321,12 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                             .clip(RoundedCornerShape(9.dp))
                             .background(if (active) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
                             .clickable { selectedTab = index }
-                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (count > 0) "$title ($count)" else title,
+                            text = if (count > 0 && index < 2) "$title ($count)" else title,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -282,20 +345,36 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                     item(key = "empty-$selectedTab") {
                         EmptyState(
                             title = when (selectedTab) {
-                                0 -> strings.inbox
-                                1 -> strings.activeThreads
-                                else -> strings.doneTab
+                                0 -> if (isJa) "あなた宛て" else "For you"
+                                1 -> if (isJa) "アクティビティ" else "Activity"
+                                else -> if (isJa) "既読" else "Read"
                             },
-                            description = strings.noMessagesYet,
+                            description = when (selectedTab) {
+                                0 -> strings.nothingNeedsYouLabel
+                                1 -> if (isJa) "アクティビティはまだありません。" else "No recent activity."
+                                else -> if (isJa) "既読の項目はありません。" else "No read items."
+                            },
                             modifier = Modifier.padding(top = 24.dp),
                         )
                     }
                 } else {
                     items(shown, key = { "${selectedTab}-${it.id}" }) { update ->
+                        val canMarkRead = selectedTab < 2 && (update.card?.isPending != true)
                         UpdateRow(
                             update = update,
                             face = faces[update.id] ?: MausState.IDLE,
                             onOpen = { onOpen(update.chat) },
+                            onMarkRead = if (canMarkRead) {
+                                {
+                                    markedReadIds = markedReadIds + update.chat.conversationId
+                                    scope.launch {
+                                        session.markRead(update.chat)
+                                        rowIdByConv[update.chat.conversationId]?.let { rid ->
+                                            session.markInboxDone(rid)?.let { updated -> inboxView = updated }
+                                        }
+                                    }
+                                }
+                            } else null,
                         )
                     }
                 }
@@ -305,7 +384,12 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun UpdateRow(update: ChatUpdate, face: MausState, onOpen: () -> Unit) {
+private fun UpdateRow(
+    update: ChatUpdate,
+    face: MausState,
+    onOpen: () -> Unit,
+    onMarkRead: (() -> Unit)? = null,
+) {
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -381,6 +465,18 @@ private fun UpdateRow(update: ChatUpdate, face: MausState, onOpen: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+            if (onMarkRead != null) {
+                val isJa = LocalAppStrings.current.isJa
+                androidx.compose.material3.TextButton(
+                    onClick = onMarkRead,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text(
+                        text = if (isJa) "既読にする" else "Mark read",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         }

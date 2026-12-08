@@ -1514,3 +1514,37 @@ data class ShareTaskResponse(
     val url: String? = null,
     val id: String? = null,
 )
+
+@Serializable
+data class RoomThreadPerson(
+    val id: String? = null,
+    val name: String? = null,
+)
+
+@Serializable
+data class RoomThreadSpeaker(
+    val botId: String? = null,
+    val person: RoomThreadPerson? = null,
+)
+
+@Serializable
+data class RoomThreadFirst(
+    val text: String = "",
+    val clipped: Boolean = false,
+    val speaker: RoomThreadSpeaker? = null,
+    val at: Double = 0.0,
+)
+
+@Serializable
+data class RoomThreadSummary(
+    val threadId: String,
+    val first: RoomThreadFirst? = null,
+    val replies: Int = 0,
+    val lastReplyAt: Double? = null,
+    val repliers: List<RoomThreadSpeaker> = emptyList(),
+)
+
+@Serializable
+data class RoomThreadsSummaryResponse(
+    val threads: List<RoomThreadSummary> = emptyList(),
+)

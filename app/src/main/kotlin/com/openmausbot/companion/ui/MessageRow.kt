@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -124,6 +126,7 @@ fun MessageRow(
     chat: Chat,
     message: Message,
     endsRun: Boolean = true,
+    showSenderHeader: Boolean = false,
     /** Where a tapped link in a bot reply goes; null leaves it to the system. */
     openLink: ((String, Message) -> Unit)? = null,
     /** Open one exact user attachment through the authenticated computer route. */
@@ -165,8 +168,39 @@ fun MessageRow(
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (showSenderHeader && !mine) {
+                val sender = message.from ?: bot?.let {
+                    com.openmausbot.companion.core.Sender(it.id, it.name, it.color)
+                }
+                if (sender != null) {
+                    val senderBot = remember(state.bots, sender.botId) {
+                        state.bots.firstOrNull { it.id == sender.botId }
+                    }
+                    Row(
+                        modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (senderBot != null) {
+                            BotAvatar(bot = senderBot, size = 20.dp, animated = false)
+                        } else {
+                            MausAvatar(color = sender.color, size = 20.dp, animated = false)
+                        }
+                        Text(
+                            text = sender.name,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = Color(MausPalette.argb(sender.color)),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             MessageContent(
                 chat = chat,
                 message = message,
@@ -504,17 +538,8 @@ private fun TextBubble(
                 ),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Rooms attribute each line to the member who said it. Only theirs:
-            // your own bubble is already on your side.
-            if (!mine) {
-                message.from?.let {
-                    Text(
-                        text = it.name,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(MausPalette.argb(it.color)),
-                    )
-                }
-            }
+            // Sender avatar + name are rendered above the bubble by MessageRow
+            // when showSenderHeader is active (matching PC ChatView/GroupView).
             // Voice notes sit above the attachment gallery, as they do on the
             // desktop transcript: the note is the message, not an appendix to it.
             message.voiceNotes.forEach { note ->
@@ -1191,7 +1216,11 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
         }
 
         if (card.isPending) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 // The buttons are the card's own options, never a string
                 // invented here. Session maps the choice to allow/deny/answer.
                 card.options.forEach { option ->

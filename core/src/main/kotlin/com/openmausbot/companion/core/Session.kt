@@ -1863,6 +1863,18 @@ class Session(
         }
     }
 
+    suspend fun fetchRoomThreadsSummary(groupId: String, archived: Boolean = false): List<RoomThreadSummary>? {
+        val activeClient = client ?: return null
+        return try {
+            val response = activeClient.roomThreadsSummary(groupId, archived)
+            currentCoroutineContext().ensureActive()
+            response.threads
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            null
+        }
+    }
+
     suspend fun updateProfile(patch: BotProfilePatch, forBot: Bot): Bot? {
         val activeClient = client ?: return null
         return try {

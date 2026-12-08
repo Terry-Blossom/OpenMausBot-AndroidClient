@@ -249,6 +249,20 @@ private fun LoadedChat(
         onDispose { threadOpenJob?.cancel() }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val roomChat = chat as? Chat.RoomChat
+    var roomFeedOpen by rememberSaveable(roomChat?.room?.id ?: "") { mutableStateOf(roomChat != null) }
+    var roomSummaries by remember(roomChat?.room?.id) { mutableStateOf<List<com.openmausbot.companion.core.RoomThreadSummary>?>(null) }
+    var roomSummariesLoading by remember(roomChat?.room?.id) { mutableStateOf(roomChat != null) }
+    LaunchedEffect(roomChat?.room?.id, roomChat?.room?.tasks?.size, roomFeedOpen) {
+        val currentRoom = roomChat?.room ?: return@LaunchedEffect
+        roomSummariesLoading = true
+        roomSummaries = session.fetchRoomThreadsSummary(currentRoom.id)
+        roomSummariesLoading = false
+    }
+    val showRoomFeed = roomChat != null && roomFeedOpen && (roomSummaries != null || roomSummariesLoading)
+    BackHandler(enabled = roomChat != null && !roomFeedOpen && roomSummaries != null) {
+        roomFeedOpen = true
+    }
     // Words this computer is holding until the running turn settles.
     val queuedSends = state.pendingQueued[threadId].orEmpty()
     val steeringInstanceIds by session.steeringInstanceIds.collectAsState()
@@ -874,6 +888,39 @@ private fun LoadedChat(
                         detectTapGestures { focusManager.clearFocus() }
                     },
             ) {
+                if (showRoomFeed && roomChat != null) {
+                    RoomFeedView(
+                        room = roomChat.room,
+                        bots = state.bots,
+                        summaries = roomSummaries.orEmpty(),
+                        loading = roomSummariesLoading,
+                        onOpenThread = { tid ->
+                            scope.launch {
+                                roomChat.room.tasks?.firstOrNull { it.threadId == tid }?.let { task ->
+                                    session.switchTask(task, roomChat.room)
+                                }
+                                onSelectTask(ChatTarget.Room(roomChat.room.id, tid))
+                                roomFeedOpen = false
+                            }
+                        },
+                        onCreateThreadAndSend = { text ->
+                            scope.launch {
+                                val updatedRoom = session.createTask(roomChat.room, null)
+                                val newTid = updatedRoom?.tasks?.lastOrNull()?.threadId ?: updatedRoom?.threadId
+                                if (updatedRoom != null && newTid != null) {
+                                    val targetRoom = updatedRoom.copy(threadId = newTid)
+                                    session.send(text, Chat.RoomChat(targetRoom))
+                                    onSelectTask(ChatTarget.Room(updatedRoom.id, newTid))
+                                    roomFeedOpen = false
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .widthIn(max = CHAT_CONTENT_MAX_WIDTH)
+                            .fillMaxSize(),
+                    )
+                } else {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -946,17 +993,42 @@ private fun LoadedChat(
                                     textAlign = TextAlign.Center,
                                 )
                             }
+                            val distinctBotSenders = remember(transcript, chat) {
+                                transcript.mapNotNull { row ->
+                                    val m = (row as? TranscriptRow.Single)?.message ?: return@mapNotNull null
+                                    if (m.role != Message.Role.BOT) null
+                                    else m.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
+                                }.toSet()
+                            }
+                            val isMultiSpeaker = chat is Chat.RoomChat || distinctBotSenders.size > 1
                             when (message) {
-                                is TranscriptRow.Single -> MessageRow(
-                                    chat = chat,
-                                    message = message.message,
-                                    // One tail per run of bubbles from the same author,
-                                    // not one per bubble.
-                                    endsRun = TranscriptLayout.endsRowRun(transcript, index),
-                                    openLink = ::openLink,
-                                    openAttachment = ::openAttachment,
-                                    openThread = ::openThread,
-                                )
+                                is TranscriptRow.Single -> {
+                                    val msg = message.message
+                                    val currentSpeakerId = if (msg.role == Message.Role.BOT) {
+                                        msg.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
+                                    } else null
+                                    val prevSingle = (transcript.getOrNull(index - 1) as? TranscriptRow.Single)?.message
+                                    val prevSpeakerId = if (prevSingle?.role == Message.Role.BOT) {
+                                        prevSingle.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
+                                    } else null
+                                    val isOtherBotInBotChat = chat is Chat.BotChat &&
+                                        msg.from != null &&
+                                        msg.from?.botId != chat.bot.id
+                                    val showSenderHeader = msg.role == Message.Role.BOT &&
+                                        (isOtherBotInBotChat || isMultiSpeaker) &&
+                                        currentSpeakerId != prevSpeakerId
+                                    MessageRow(
+                                        chat = chat,
+                                        message = msg,
+                                        // One tail per run of bubbles from the same author,
+                                        // not one per bubble.
+                                        endsRun = TranscriptLayout.endsRowRun(transcript, index),
+                                        showSenderHeader = showSenderHeader,
+                                        openLink = ::openLink,
+                                        openAttachment = ::openAttachment,
+                                        openThread = ::openThread,
+                                    )
+                                }
                                 is TranscriptRow.ActivityRun -> ActivityRunChip(message.items, ::openThread)
                                 is TranscriptRow.AssistantTurn -> AssistantTurnChip(
                                     turn = message,
@@ -999,6 +1071,7 @@ private fun LoadedChat(
                         }
                     }
                 }
+                }
 
                 ChatHeader(
                     chat = chat,
@@ -1008,7 +1081,13 @@ private fun LoadedChat(
                     unreadElsewhere = remember(state, chat) {
                         (state.unreadCount - if (chat.unread) 1 else 0).coerceAtLeast(0)
                     },
-                    onBack = { leaveToRoster() },
+                    onBack = {
+                        if (roomChat != null && !roomFeedOpen && roomSummaries != null) {
+                            roomFeedOpen = true
+                        } else {
+                            leaveToRoster()
+                        }
+                    },
                     onOpenThreads = {
                         dictation.stop()
                         focusManager.clearFocus()
@@ -1065,6 +1144,7 @@ private fun LoadedChat(
                 }
             }
 
+            if (!showRoomFeed) {
             Composer(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -1162,6 +1242,7 @@ private fun LoadedChat(
                 // A chip is the whole message, sent on the tap.
                 onSelectChip = { submit(it.prompt) },
             )
+            }
         }
 
         PlusSheet(
