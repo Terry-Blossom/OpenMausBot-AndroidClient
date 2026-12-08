@@ -403,8 +403,16 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (attention.isNotEmpty() || updates.isNotEmpty()) {
-                                val count = if (attention.isNotEmpty()) attention.size else updates.size
+                            val inboxBadgeCount = remember(attention, updates) {
+                                val attentionNeedsUser = attention.count {
+                                    it.task.activity == "waiting-on-you" || it.task.unread == true
+                                }
+                                val updatesNeedsUser = updates.count {
+                                    it.kind == UpdateKind.NEEDS_YOU || it.kind == UpdateKind.TO_REVIEW
+                                }
+                                maxOf(attentionNeedsUser, updatesNeedsUser)
+                            }
+                            if (inboxBadgeCount > 0) {
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
@@ -412,7 +420,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                         .padding(horizontal = 7.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        text = count.toString(),
+                                        text = inboxBadgeCount.toString(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                     )
@@ -426,8 +434,8 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 rowBots.forEach { bot ->
                                     PinnedBotTile(
@@ -1135,7 +1143,7 @@ private fun PinnedBotTile(
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -1166,9 +1174,13 @@ private fun PinnedBotTile(
         }
         Text(
             text = bot.name,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = if (bot.name.length >= 7) 10.5.sp else 11.5.sp,
+                lineHeight = 14.sp,
+            ),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

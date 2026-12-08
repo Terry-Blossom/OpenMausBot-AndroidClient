@@ -1328,11 +1328,11 @@ private fun ChatHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = 6.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             Box(modifier = Modifier.weight(1f)) {
                 NamePill(chat = chat, face = face, onOpen = onOpenProfile)
             }
@@ -1405,15 +1405,15 @@ private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
                 onClick = onOpen,
                 onClickLabel = if (isJa) "$displayName のプロフィールを開く" else "Open $displayName profile",
             )
-            .padding(start = 7.dp, end = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(start = 6.dp, end = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(chat = chat, size = 24.dp, state = face, animated = false)
+        ChatAvatar(chat = chat, size = 22.dp, state = face, animated = false)
         val scaledFontSize = when {
-            displayName.length >= 10 -> 11.5.sp
-            displayName.length >= 8 -> 13.sp
-            else -> MaterialTheme.typography.bodyMedium.fontSize
+            displayName.length >= 9 -> 11.sp
+            displayName.length >= 7 -> 12.sp
+            else -> 13.5.sp
         }
         val activeThreadTitle = (chat as? Chat.BotChat)?.let { botChat ->
             if (botChat.threadId != botChat.bot.threadId) {

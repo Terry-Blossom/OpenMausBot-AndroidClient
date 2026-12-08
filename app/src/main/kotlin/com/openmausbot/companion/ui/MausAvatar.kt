@@ -77,7 +77,9 @@ internal fun MausAvatar(
     val clock = remember { MausFrameClock() }
     val resolvedBodyId = bodyId ?: MausSilhouette.defaultBody
     val effectiveMaterial = material?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "flat" }
-    val isObjectBody = resolvedBodyId.startsWith("obj-") || resolvedBodyId == "star" || resolvedBodyId == "shield"
+    // On PC, only `obj-*` bodies use the 2D/3D object renderer (`Wn = #151515` default ink);
+    // `star` and `shield` belong to the classic silhouette catalog (white default ink).
+    val isObjectBody = resolvedBodyId.startsWith("obj-")
     val isSteelCursor = resolvedBodyId == MausSilhouette.defaultBody &&
         color.equals("chrome", ignoreCase = true) &&
         bodyColor == null &&
@@ -90,12 +92,11 @@ internal fun MausAvatar(
     val facePaintColor = remember(faceColor, color, resolvedBodyId, bodyColor, isObjectBody, resolvedBaseArgb) {
         when (faceColor?.trim()?.lowercase()) {
             "white" -> Color.White
-            "black" -> Color(0xFF1A1A1A)
+            "black" -> Color(0xFF151515)
             else -> MausPalette.parseHexOrNull(faceColor)?.let(::Color)
                 ?: when {
-                    color.equals("chrome", ignoreCase = true) && bodyColor == null && !isObjectBody -> Color(0xFF1E2833)
-                    isObjectBody -> if (Color(resolvedBaseArgb).luminance() < 0.35f) Color.White else Color(0xFF1A1A1A)
-                    Color(resolvedBaseArgb).luminance() > 0.72f -> Color(0xFF1A1A1A)
+                    isObjectBody -> Color(0xFF151515)
+                    color.equals("chrome", ignoreCase = true) && bodyColor == null -> Color(0xFF1E2833)
                     else -> Color.White
                 }
         }
@@ -464,12 +465,13 @@ private fun DrawScope.drawBody(
     }
 
     // The face is painted on the body: clipped to it, anchored in it — where the
-    // generator solved the anchor for this body.
+    // generator solved the anchor for this body. Shift resting gaze gently up-left
+    // instead of the raw table's down-right bias so mascots look toward the top-left.
     clipPath(silhouette) {
         withTransform({
             translate(anchor.x, anchor.y)
             scale(anchor.scale, anchor.scale, Offset.Zero)
-            translate(-MausFaceData.FACE_CENTRE_X, -MausFaceData.FACE_CENTRE_Y)
+            translate(-MausFaceData.FACE_CENTRE_X - 18f, -MausFaceData.FACE_CENTRE_Y - 10f)
         }) {
             val left = engine.ring(0)
             val right = engine.ring(1)
