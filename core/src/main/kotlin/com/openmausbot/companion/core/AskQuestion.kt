@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class AskQuestionOption(
-    val label: String,
+    val label: String = "",
     /**
      * The model's one-line gloss under the label. Named `detail` because
      * `description` collides with nothing here but reads as a Kotlin
@@ -30,7 +30,7 @@ data class AskQuestionOption(
 
 @Serializable
 data class AskQuestion(
-    val question: String,
+    val question: String = "",
     /** The short tab label the model gave this question ("Schedule", "Model"). */
     val header: String? = null,
     val multiSelect: Boolean? = null,
@@ -39,6 +39,8 @@ data class AskQuestion(
      * free text — so a missing list is empty, not a failure.
      */
     val options: List<AskQuestionOption> = emptyList(),
+    val custom: Boolean? = null,
+    val optional: Boolean? = null,
 ) {
     val allowsMultiple: Boolean get() = multiSelect == true
 
@@ -59,6 +61,7 @@ data class QuestionRequestCardData(
      * changes how a card is answered.
      */
     val origin: String? = null,
+    val declinable: Boolean? = null,
 )
 
 /**

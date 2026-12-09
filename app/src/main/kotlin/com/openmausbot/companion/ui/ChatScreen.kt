@@ -79,6 +79,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -515,6 +516,7 @@ private fun LoadedChat(
     val liveReasoning = reasoning?.takeIf { tail == TranscriptTail.REASONING }
     val hasMore = state.hasMore[threadId] == true
     var loadingOlder by remember(threadId) { mutableStateOf(false) }
+    var olderError by remember(threadId) { mutableStateOf<String?>(null) }
     // What stops the predictive chips from covering the one question on screen
     // that only a person can answer.
     val pendingApproval = remember(rawTranscript) {
@@ -553,6 +555,40 @@ private fun LoadedChat(
         mutableStateOf(SlashCommands.openOnEntry(composer.text))
     }
     val listState = rememberLazyListState()
+
+    // Older history loads automatically near the top (firstVisibleItemIndex <= 3).
+    // Single-flight per thread: the loadingOlder flag also suppresses duplicate
+    // fetches while UpdatesSheet-driven state updates recompose this screen.
+    fun triggerLoadOlder() {
+        if (!hasMore || loadingOlder) return
+        val anchorId = transcript.firstOrNull()?.id ?: return
+        val anchorOffset = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == anchorId }?.offset ?: 0
+        loadingOlder = true
+        olderError = null
+        scope.launch {
+            try {
+                val result = session.loadOlder(threadId, reportError = false)
+                val added = result.getOrNull()
+                if (added == null) {
+                    olderError = result.exceptionOrNull()?.message ?: "読み込みに失敗しました"
+                    return@launch
+                }
+                val freshRows = transcriptRows(
+                    session.state.value.visibleTranscript(threadId),
+                    activityDetail,
+                )
+                val index = freshRows.indexOfFirst { row ->
+                    row.id == anchorId || row.containsMessage(anchorId)
+                }
+                if (index <= 0) return@launch
+                val offset = if (session.state.value.hasMore[threadId] == true) 1 else 0
+                listState.scrollToItem(offset + index, anchorOffset)
+            } finally {
+                loadingOlder = false
+            }
+        }
+    }
 
     fun publishFrom(composerDraft: ChatComposerDraft) {
         hudOpen = SlashCommands.opensOnDraft(composerDraft.text)
@@ -638,6 +674,15 @@ private fun LoadedChat(
     LaunchedEffect(threadId, transcript.lastOrNull()?.id) {
         if (!settled || itemCount == 0) return@LaunchedEffect
         listState.animateScrollToItem(itemCount - 1)
+    }
+    // Auto-load older history when scrolled near the top. Gated on settled so
+    // the initial scroll-to-bottom on open does not trigger a spurious fetch.
+    LaunchedEffect(threadId, hasMore, settled) {
+        if (!settled) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, _) ->
+                if (hasMore && settled && index <= 3) triggerLoadOlder()
+            }
     }
     // Follow the live row: its arrival, its change of kind, and the text inside
     // it. Keyed on length rather than the string so this fires once per delta
@@ -962,59 +1007,11 @@ private fun LoadedChat(
                 ) {
                     if (hasMore) {
                         item(key = LOAD_EARLIER_KEY) {
-                            TextButton(
-                                enabled = !loadingOlder,
-                                onClick = {
-                                    if (loadingOlder) return@TextButton
-                                    val anchor = transcript.firstOrNull()?.head?.id
-                                    loadingOlder = true
-                                    scope.launch {
-                                        try {
-                                            session.loadOlder(threadId)
-                                            if (anchor == null) return@launch
-                                            val fresh = session.state.value
-                                            val freshRows = transcriptRows(
-                                                fresh.visibleTranscript(threadId),
-                                                activityDetail,
-                                            )
-                                            val index = freshRows.indexOfFirst { row ->
-                                                row.id == anchor || row.containsMessage(anchor)
-                                            }
-                                            if (index <= 0) return@launch
-                                            // Land just above the previous top message so the newly
-                                            // loaded older messages are immediately visible instead
-                                            // of scrolled completely off-screen above the viewport.
-                                            val offset = if (fresh.hasMore[threadId] == true) 1 else 0
-                                            listState.scrollToItem((index + offset - 1).coerceAtLeast(offset))
-                                        } finally {
-                                            loadingOlder = false
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                val isJa = LocalAppStrings.current.isJa
-                                if (loadingOlder) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                        Text(
-                                            if (isJa) "読み込み中…" else "Loading…",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        if (isJa) "過去のメッセージを読み込む" else "Load earlier messages",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
-                            }
+                            OlderHistoryRow(
+                                loading = loadingOlder,
+                                error = olderError,
+                                onRetry = { triggerLoadOlder() },
+                            )
                         }
                     }
 
@@ -1398,6 +1395,53 @@ private fun share(
 
 private const val LOAD_EARLIER_KEY = "companion.loadEarlier"
 private const val LIVE_BUBBLE_KEY = "companion.live"
+
+/**
+ * Inline affordance for automatic older-history loading: a subtle spinner
+ * while fetching, an inline retry only on error, otherwise a quiet placeholder
+ * that keeps the header slot stable. No manual load button by design.
+ */
+@Composable
+private fun OlderHistoryRow(
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+) {
+    val isJa = LocalAppStrings.current.isJa
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            error != null -> {
+                TextButton(onClick = onRetry) {
+                    Text(
+                        if (isJa) "再試行" else "Retry",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            else -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(if (loading) 16.dp else 12.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    if (loading) {
+                        Text(
+                            if (isJa) "読み込み中…" else "Loading…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryTint,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 private val CHAT_CONTENT_MAX_WIDTH = 840.dp
 
 /** `itemsIndexed` with the message id as the key — one call site, one helper. */

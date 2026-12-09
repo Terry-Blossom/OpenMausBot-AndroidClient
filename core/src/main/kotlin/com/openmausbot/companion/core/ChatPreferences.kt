@@ -149,7 +149,7 @@ internal fun previewText(message: Message, isJa: Boolean = false): String = when
         val card = message.card
         when {
             card == null -> ""
-            card.isPending && card.subtitle.isNotEmpty() -> card.subtitle
+            card.isPending && card.requestId != null && card.subtitle.isNotEmpty() -> card.subtitle
             else -> card.title
         }
     }
@@ -157,6 +157,9 @@ internal fun previewText(message: Message, isJa: Boolean = false): String = when
     Message.Kind.SCREEN -> if (isJa) "スクリーンショット" else "Screenshot"
     Message.Kind.DIGEST -> ""
     Message.Kind.COMPACTION -> message.compaction?.chipText ?: message.text.orEmpty()
+    Message.Kind.WIDGET -> message.widget?.parsedRoot?.title?.takeIf { it.isNotBlank() }
+        ?: message.text?.takeIf { it.isNotBlank() }
+        ?: if (isJa) "インタラクティブカード" else "Interactive card"
     Message.Kind.UNKNOWN -> message.text.orEmpty()
 }
 

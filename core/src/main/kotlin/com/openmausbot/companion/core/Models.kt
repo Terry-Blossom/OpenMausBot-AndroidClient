@@ -2,10 +2,12 @@ package com.openmausbot.companion.core
 
 import java.net.URI
 import java.util.Base64
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -24,33 +26,37 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** The one JSON configuration used for every sidecar payload. */
+@OptIn(ExperimentalSerializationApi::class)
 val CompanionJson = Json {
     ignoreUnknownKeys = true
+    coerceInputValues = true
+    explicitNulls = false
 }
 
 @Serializable
 data class SkillRequestCardData(
-    val version: Int,
-    val requestId: String,
-    val botId: String,
-    val threadId: String,
-    val stagedId: String,
-    val action: String,
-    val name: String,
-    val gist: String,
+    val version: Int = 1,
+    val requestId: String = "",
+    val botId: String = "",
+    val threadId: String = "",
+    val stagedId: String = "",
+    val action: String = "",
+    val name: String = "",
+    val gist: String = "",
     /** Optional so approval cards persisted by older desktop builds still decode. */
     val source: String? = null,
     /** The exact, secret-scrubbed instructions the approval enables. */
     val preview: String? = null,
     val sha256: String? = null,
     val warnings: List<String> = emptyList(),
-    val createdAt: Long,
+    val createdAt: Long = 0L,
 ) {
     /**
      * A current client echoes this hash only after it can show the complete proposal. Legacy or
@@ -66,9 +72,9 @@ data class SkillRequestCardData(
 
 @Serializable
 data class OptionCard(
-    val title: String,
-    val subtitle: String,
-    val options: List<String>,
+    val title: String = "",
+    val subtitle: String = "",
+    val options: List<String> = emptyList(),
     val answered: String? = null,
     val dismissed: Boolean? = null,
     val requestId: String? = null,
@@ -88,8 +94,16 @@ data class OptionCard(
      * question card would read "answer" instead of the reply.
      */
     val answeredText: String? = null,
+    val expired: Boolean? = null,
+    val stopped: Boolean? = null,
+    val fixedOptions: Boolean? = null,
+    val requestType: String? = null,
 ) {
-    val isPending: Boolean get() = requestId != null && answered == null && dismissed != true
+    val isPending: Boolean
+        get() = answered == null && dismissed != true && expired != true && stopped != true &&
+            (requestId != null || options.isNotEmpty())
+    val isPassiveOptions: Boolean
+        get() = requestId == null && options.isNotEmpty()
     val isPermission: Boolean get() = tool != null
 
     /**
@@ -144,7 +158,7 @@ data class ToolStep(
 
 @Serializable
 data class ToolActivity(
-    val name: String,
+    val name: String = "",
     val ok: Boolean? = null,
     val spoken: String? = null,
     val setup: Boolean? = null,
@@ -166,8 +180,8 @@ data class ToolActivity(
  */
 @Serializable
 data class Compaction(
-    val summary: String,
-    val tokensBefore: Int,
+    val summary: String = "",
+    val tokensBefore: Int = 0,
 ) {
     val chipText: String
         get() = "Context compacted · ${"%,d".format(tokensBefore)} tokens summarised"
@@ -180,35 +194,35 @@ data class Compaction(
  */
 @Serializable
 data class ThreadRef(
-    val botId: String,
-    val threadId: String,
-    val title: String,
+    val botId: String = "",
+    val threadId: String = "",
+    val title: String = "",
 )
 
 @Serializable
 data class Sender(
-    val botId: String,
-    val name: String,
-    val color: String,
+    val botId: String = "",
+    val name: String = "",
+    val color: String = "",
 )
 
 @Serializable
-data class Reaction(val emoji: String, val by: String)
+data class Reaction(val emoji: String = "", val by: String = "")
 
 @Serializable
 data class CommChip(
-    val groupId: String,
-    val withBotId: String,
-    val withName: String,
-    val withColor: String,
+    val groupId: String = "",
+    val withBotId: String = "",
+    val withName: String = "",
+    val withColor: String = "",
 )
 
 @Serializable
 data class Message(
     val id: String,
-    val role: Role,
+    val role: Role = Role.BOT,
     val kind: Kind,
-    val at: Double,
+    val at: Double = 0.0,
     val text: String? = null,
     val card: OptionCard? = null,
     val tool: ToolActivity? = null,
@@ -238,9 +252,12 @@ data class Message(
     /** Completed provider turns can fold narration without guessing which reply is final. */
     val turnId: String? = null,
     val turnTerminal: Boolean? = null,
+    /** `kind == WIDGET`: server-authored interactive widget payload. */
+    val widget: WidgetPayload? = null,
+    val serverCard: Boolean? = null,
 ) {
     @Serializable(with = MessageKindSerializer::class)
-    enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, UNKNOWN }
+    enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, WIDGET, UNKNOWN }
 
     @Serializable(with = MessageRoleSerializer::class)
     enum class Role { BOT, USER }
@@ -249,14 +266,22 @@ data class Message(
 object MessageKindSerializer : KSerializer<Message.Kind> {
     override val descriptor = PrimitiveSerialDescriptor("Message.Kind", PrimitiveKind.STRING)
 
-    override fun deserialize(decoder: Decoder): Message.Kind = when (decoder.decodeString()) {
-        "text" -> Message.Kind.TEXT
-        "options" -> Message.Kind.OPTIONS
-        "activity" -> Message.Kind.ACTIVITY
-        "screen" -> Message.Kind.SCREEN
-        "digest" -> Message.Kind.DIGEST
-        "compaction" -> Message.Kind.COMPACTION
-        else -> Message.Kind.UNKNOWN
+    override fun deserialize(decoder: Decoder): Message.Kind {
+        val raw = if (decoder is JsonDecoder) {
+            (decoder.decodeJsonElement() as? JsonPrimitive)?.takeIf { it.isString }?.content
+        } else {
+            runCatching { decoder.decodeString() }.getOrNull()
+        }
+        return when (raw) {
+            "text" -> Message.Kind.TEXT
+            "options" -> Message.Kind.OPTIONS
+            "activity" -> Message.Kind.ACTIVITY
+            "screen" -> Message.Kind.SCREEN
+            "digest" -> Message.Kind.DIGEST
+            "compaction" -> Message.Kind.COMPACTION
+            "widget" -> Message.Kind.WIDGET
+            else -> Message.Kind.UNKNOWN
+        }
     }
 
     override fun serialize(encoder: Encoder, value: Message.Kind) {
@@ -267,9 +292,16 @@ object MessageKindSerializer : KSerializer<Message.Kind> {
 object MessageRoleSerializer : KSerializer<Message.Role> {
     override val descriptor = PrimitiveSerialDescriptor("Message.Role", PrimitiveKind.STRING)
 
-    override fun deserialize(decoder: Decoder): Message.Role = when (decoder.decodeString()) {
-        "user" -> Message.Role.USER
-        else -> Message.Role.BOT
+    override fun deserialize(decoder: Decoder): Message.Role {
+        val raw = if (decoder is JsonDecoder) {
+            (decoder.decodeJsonElement() as? JsonPrimitive)?.takeIf { it.isString }?.content
+        } else {
+            runCatching { decoder.decodeString() }.getOrNull()
+        }
+        return when (raw) {
+            "user" -> Message.Role.USER
+            else -> Message.Role.BOT
+        }
     }
 
     override fun serialize(encoder: Encoder, value: Message.Role) {
@@ -277,10 +309,94 @@ object MessageRoleSerializer : KSerializer<Message.Role> {
     }
 }
 
+/**
+ * Decodes a JSON array of [Message] element-by-element so one malformed entry
+ * never drops the enclosing [Bot], [Room], or [ThreadPage]. When full decoding
+ * fails for an element, basic fields (`id`, `parentId`, `at`, `role`, `kind`,
+ * `text`, `from`) are salvaged so the `parentId` chain stays intact.
+ */
+object ResilientMessageListSerializer : KSerializer<List<Message>> {
+    private val delegate = ListSerializer(Message.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): List<Message> {
+        val input = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        val array = input.decodeJsonElement() as? JsonArray ?: return emptyList()
+        val json = input.json
+        return array.mapNotNull { item ->
+            runCatching { json.decodeFromJsonElement(Message.serializer(), item) }
+                .getOrElse { salvageMessage(json, item) }
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: List<Message>) {
+        delegate.serialize(encoder, value)
+    }
+
+    private fun salvageMessage(json: Json, element: JsonElement): Message? {
+        val obj = element as? JsonObject ?: return null
+        val id = (obj["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val parentId = (obj["parentId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val at = (obj["at"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
+        val role = when ((obj["role"] as? JsonPrimitive)?.takeIf { it.isString }?.content) {
+            "user" -> Message.Role.USER
+            else -> Message.Role.BOT
+        }
+        val kind = when ((obj["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content) {
+            "text" -> Message.Kind.TEXT
+            "options" -> Message.Kind.OPTIONS
+            "activity" -> Message.Kind.ACTIVITY
+            "screen" -> Message.Kind.SCREEN
+            "digest" -> Message.Kind.DIGEST
+            "compaction" -> Message.Kind.COMPACTION
+            "widget" -> Message.Kind.WIDGET
+            else -> Message.Kind.UNKNOWN
+        }
+        val text = (obj["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val from = obj["from"]?.let { fromEl ->
+            runCatching { json.decodeFromJsonElement(Sender.serializer(), fromEl) }.getOrNull()
+        }
+        return Message(
+            id = id,
+            role = role,
+            kind = kind,
+            at = at,
+            text = text,
+            parentId = parentId,
+            from = from,
+        )
+    }
+}
+
+/**
+ * Decodes a JSON array of [BotTask] element-by-element inside `runCatching`,
+ * skipping only unparseable items so a malformed task never drops its parent
+ * [Bot] or [Room].
+ */
+object ResilientBotTaskListSerializer : KSerializer<List<BotTask>> {
+    private val delegate = ListSerializer(BotTask.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): List<BotTask> {
+        val input = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        val array = input.decodeJsonElement() as? JsonArray ?: return emptyList()
+        val json = input.json
+        return array.mapNotNull { item ->
+            runCatching { json.decodeFromJsonElement(BotTask.serializer(), item) }.getOrNull()
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: List<BotTask>) {
+        delegate.serialize(encoder, value)
+    }
+}
+
 @Serializable
 data class ModelSelection(
-    val instanceId: String,
-    val model: String,
+    val instanceId: String = "",
+    val model: String = "",
     /**
      * Optional reasoning effort passed through to engines that support it.
      * Older computers omit this field, which means the engine default — and a
@@ -296,10 +412,10 @@ data class ModelSelection(
  */
 @Serializable
 data class ThreadOpener(
-    val botId: String,
-    val name: String,
+    val botId: String = "",
+    val name: String = "",
     val delegationId: String? = null,
-    val at: Double,
+    val at: Double = 0.0,
 )
 
 /**
@@ -309,20 +425,20 @@ data class ThreadOpener(
  */
 @Serializable
 data class ThreadCloser(
-    val botId: String,
-    val name: String,
-    val at: Double,
+    val botId: String = "",
+    val name: String = "",
+    val at: Double = 0.0,
 )
 
 /** A folder within one bot, in the order saved on the computer. */
 @Serializable
-data class BotProject(val id: String, val name: String, val emoji: String? = null)
+data class BotProject(val id: String = "", val name: String = "", val emoji: String? = null)
 
 @Serializable
 data class BotTask(
     val threadId: String,
-    val title: String,
-    val createdAt: Double,
+    val title: String = "",
+    val createdAt: Double = 0.0,
     val modelSelection: ModelSelection? = null,
     val activity: String? = null,
     val busy: Boolean? = null,
@@ -410,14 +526,14 @@ fun BotTask.bylineLabel(now: Long = System.currentTimeMillis()): String? =
 data class Bot(
     val id: String,
     val threadId: String,
-    val name: String,
-    val title: String,
-    val description: String,
-    val notifications: Boolean,
-    val color: String,
-    val unread: Boolean,
-    val modelSelection: ModelSelection,
-    val createdAt: Double,
+    val name: String = "",
+    val title: String = "",
+    val description: String = "",
+    val notifications: Boolean = false,
+    val color: String = "",
+    val unread: Boolean = false,
+    val modelSelection: ModelSelection = ModelSelection(),
+    val createdAt: Double = 0.0,
     val avatarUrl: String? = null,
     val avatarCrop: AvatarCrop? = null,
     val busy: Boolean? = null,
@@ -446,7 +562,9 @@ data class Bot(
     val mascotMaterial: String? = null,
     val mascotBodyColor: String? = null,
     val mascotFaceColor: String? = null,
+    @Serializable(with = ResilientBotTaskListSerializer::class)
     val tasks: List<BotTask>? = null,
+    @Serializable(with = ResilientMessageListSerializer::class)
     val messages: List<Message>? = null,
     val activeLeafId: String? = null,
     val hasMore: Boolean? = null,
@@ -512,7 +630,9 @@ data class Room(
     val section: String? = null,
     val busyBotId: String? = null,
     /** Independent user conversations in this channel. DMs omit this field. */
+    @Serializable(with = ResilientBotTaskListSerializer::class)
     val tasks: List<BotTask>? = null,
+    @Serializable(with = ResilientMessageListSerializer::class)
     val messages: List<Message>? = null,
     val hasMore: Boolean? = null,
 )
@@ -578,7 +698,12 @@ object FleetSerializer : KSerializer<Fleet> {
 }
 
 @Serializable
-data class ThreadPage(val messages: List<Message>, val hasMore: Boolean? = null, val activeLeafId: String? = null)
+data class ThreadPage(
+    @Serializable(with = ResilientMessageListSerializer::class)
+    val messages: List<Message> = emptyList(),
+    val hasMore: Boolean? = null,
+    val activeLeafId: String? = null,
+)
 
 @Serializable
 data class SearchHit(
@@ -1365,7 +1490,7 @@ data class ServerEnvironment(val environmentId: String, val label: String)
 /** Unknown attachment kinds remain decodable and are not rendered. */
 @Serializable
 data class MessageImageAttachment(
-    val kind: String,
+    val kind: String = "",
     val path: String? = null,
     val mime: String? = null,
     /** `kind == "audio"`: the server's duration estimate, used until the player loads metadata. */

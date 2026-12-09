@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -79,7 +80,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
 
     fun answersFor(position: Int): List<String> {
         val chosen = picked[position].orEmpty().sorted().toMutableList()
-        if (other[position] == true) {
+        if (questions.getOrNull(position)?.custom != false && other[position] == true) {
             custom[position]?.trim()?.takeIf { it.isNotEmpty() }?.let(chosen::add)
         }
         return chosen
@@ -88,8 +89,16 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
     val index = active.coerceIn(0, questions.lastIndex)
     val current = questions[index]
     val answeredCount = questions.indices.count { answersFor(it).isNotEmpty() }
-    val complete = answeredCount == questions.size
-    val settled = card.answered != null || sent != null
+    val allRequiredAnswered = questions.indices.all { pos ->
+        questions[pos].optional == true || answersFor(pos).isNotEmpty()
+    }
+    val complete = allRequiredAnswered && (answeredCount > 0 || questions.all { it.optional == true })
+    val declinable = card.questionRequest?.declinable == true
+    val settled = card.answered != null ||
+        card.dismissed == true ||
+        card.expired == true ||
+        card.stopped == true ||
+        sent != null
 
     fun choose(label: String) {
         if (settled) return
@@ -104,13 +113,15 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
         other[index] = false
         // Move to the next question they still owe an answer to. The last one
         // stays put so the submit button is under the thumb that just chose.
-        questions.indices
-            .firstOrNull { it != index && answersFor(it).isEmpty() }
-            ?.let { active = it }
+        (
+            questions.indices.firstOrNull {
+                it != index && answersFor(it).isEmpty() && questions[it].optional != true
+            } ?: questions.indices.firstOrNull { it != index && answersFor(it).isEmpty() }
+        )?.let { active = it }
     }
 
     fun toggleOther() {
-        if (settled) return
+        if (settled || current.custom == false) return
         if (other[index] == true) {
             other[index] = false
             return
@@ -122,7 +133,10 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
     fun send() {
         val requestId = card.requestId
         if (settled || !complete || requestId == null) return
-        val answer = AskQuestionAnswer.format(questions, questions.indices.map(::answersFor))
+        val formatted = AskQuestionAnswer.format(questions, questions.indices.map(::answersFor))
+        val answer = formatted.ifEmpty {
+            if (questions.all { it.optional == true }) "Skipped" else ""
+        }
         if (answer.isEmpty()) return
         sent = answer
         answering = true
@@ -134,6 +148,22 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
                 requestId = requestId,
                 choice = answer,
                 isPermission = false,
+            )
+            answering = false
+        }
+    }
+
+    fun decline(declinedLabel: String) {
+        val requestId = card.requestId
+        if (settled || !declinable || requestId == null || answering) return
+        sent = declinedLabel
+        answering = true
+        scope.launch {
+            session.answer(
+                threadId = chat.threadId,
+                requestId = requestId,
+                choice = "cancel",
+                isPermission = true,
             )
             answering = false
         }
@@ -215,11 +245,25 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
         }
 
         SelectionContainer {
-            Text(current.question, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = if (current.optional == true) {
+                    "${current.question} ${if (isJa) "(任意)" else "(optional)"}"
+                } else {
+                    current.question
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
 
         if (settled) {
-            val answer = card.answeredText ?: sent
+            val answer = card.answeredText?.takeIf { it.isNotBlank() } ?: sent
+            val settledText = when {
+                answer != null -> AskQuestionAnswer.withoutPreamble(answer)
+                card.expired == true -> if (isJa) "期限切れ" else "Expired"
+                card.stopped == true -> if (isJa) "停止済み" else "Stopped"
+                card.dismissed == true -> if (isJa) "辞退しました" else "Declined"
+                else -> if (isJa) "回答済み" else "Answered"
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.Top,
@@ -232,7 +276,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
                 )
                 SelectionContainer {
                     Text(
-                        answer?.let(AskQuestionAnswer::withoutPreamble) ?: if (isJa) "回答済み" else "Answered",
+                        settledText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTint,
                     )
@@ -245,6 +289,7 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
             Text(if (LocalAppStrings.current.isJa) "該当するものをすべて選択" else "Choose all that apply", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
         }
 
+        val allowsCustom = current.custom != false
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -263,43 +308,62 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
                     choose(option.label)
                 }
             }
-            if (current.options.isNotEmpty()) HorizontalDivider()
-            ChoiceRow(
-                label = if (isJa) "その他" else "Other",
-                detail = null,
-                checked = other[index] == true,
-                multi = current.allowsMultiple,
-                enabled = !answering,
-            ) {
-                haptics.play(TactileAction.CHOOSE_APPROVAL)
-                toggleOther()
-            }
-            if (other[index] == true) {
-                HorizontalDivider()
-                OutlinedTextField(
-                    value = custom[index].orEmpty(),
-                    onValueChange = { custom[index] = it },
-                    placeholder = { Text(if (LocalAppStrings.current.isJa) "自由に入力" else "Type your own answer") },
-                    singleLine = false,
-                    maxLines = 4,
+            if (allowsCustom) {
+                if (current.options.isNotEmpty()) HorizontalDivider()
+                ChoiceRow(
+                    label = if (isJa) "その他" else "Other",
+                    detail = null,
+                    checked = other[index] == true,
+                    multi = current.allowsMultiple,
                     enabled = !answering,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                )
+                ) {
+                    haptics.play(TactileAction.CHOOSE_APPROVAL)
+                    toggleOther()
+                }
+                if (other[index] == true) {
+                    HorizontalDivider()
+                    OutlinedTextField(
+                        value = custom[index].orEmpty(),
+                        onValueChange = { custom[index] = it },
+                        placeholder = { Text(if (LocalAppStrings.current.isJa) "自由に入力" else "Type your own answer") },
+                        singleLine = false,
+                        maxLines = 4,
+                        enabled = !answering,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                    )
+                }
             }
         }
 
-        Button(
-            onClick = ::send,
-            enabled = complete && !answering,
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                if (isJa) "回答を送信"
-                else if (questions.size > 1) "Submit answers"
-                else "Submit answer",
-            )
+            if (declinable) {
+                TextButton(
+                    onClick = {
+                        haptics.play(TactileAction.CHOOSE_APPROVAL)
+                        decline(if (isJa) "辞退しました" else "Declined")
+                    },
+                    enabled = !answering,
+                ) {
+                    Text(if (isJa) "辞退" else "Decline")
+                }
+            }
+            Button(
+                onClick = ::send,
+                enabled = complete && !answering,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    if (isJa) "回答を送信"
+                    else if (questions.size > 1) "Submit answers"
+                    else "Submit answer",
+                )
+            }
         }
     }
 }

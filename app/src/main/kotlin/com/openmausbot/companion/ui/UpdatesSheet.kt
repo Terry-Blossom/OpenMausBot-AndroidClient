@@ -428,6 +428,8 @@ private fun UpdateRow(
             )
 
             if (update.kind == UpdateKind.NEEDS_YOU && card != null && card.isPending) {
+                val isQuestionCard = update.message?.let(QuestionCardRules::drawsQuestionCard) == true ||
+                    card.questions.isNotEmpty()
                 if (card.skillRequest != null) {
                     val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
                         com.openmausbot.companion.storage.AppLanguage.JA
@@ -435,6 +437,15 @@ private fun UpdateRow(
                         if (isJa) "チャットを開いて SKILL.md を確認" else "Open the chat to review SKILL.md",
                         style = MaterialTheme.typography.labelMedium,
                         color = secondaryTint,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                } else if (isQuestionCard) {
+                    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+                        com.openmausbot.companion.storage.AppLanguage.JA
+                    Text(
+                        if (isJa) "チャットを開いて回答" else "Open chat to answer",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 } else {
@@ -451,7 +462,13 @@ private fun UpdateRow(
                                     haptics.play(TactileAction.CHOOSE_APPROVAL)
                                     answering = true
                                     scope.launch {
-                                        ApprovalAnswers.choose(session, update.chat, card, option)
+                                        ApprovalAnswers.choose(
+                                            session = session,
+                                            chat = update.chat,
+                                            card = card,
+                                            choice = option,
+                                            messageId = update.message?.id,
+                                        )
                                         answering = false
                                     }
                                 },

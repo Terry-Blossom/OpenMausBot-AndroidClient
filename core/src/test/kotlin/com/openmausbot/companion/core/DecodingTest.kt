@@ -163,7 +163,8 @@ class DecodingTest {
         assertEquals(Message.Role.BOT, message.role)
         val card = assertNotNull(message.card)
         assertTrue(card.options.isNotEmpty())
-        assertFalse(card.isPending)
+        assertTrue(card.isPending)
+        assertTrue(card.isPassiveOptions)
         assertFalse(card.isPermission)
     }
 

@@ -29,6 +29,8 @@ internal data class ChatUpdate(
     val line: String,
     /** The card to answer, when [kind] is [UpdateKind.NEEDS_YOU]. */
     val card: OptionCard? = null,
+    /** The backing approval message, when [kind] is [UpdateKind.NEEDS_YOU]. */
+    val message: Message? = null,
 ) {
     val id: String get() = chat.conversationId
 }
@@ -54,7 +56,7 @@ internal fun CompanionState.updates(pending: List<PendingApproval>): List<ChatUp
         // iOS writes `card?.subtitle ?? card?.title ?? ""`, where `subtitle` is
         // not optional — so the title arm is reachable only for a null card, and
         // an empty subtitle stays empty rather than falling back to the title.
-        out += ChatUpdate(chat, UpdateKind.NEEDS_YOU, card?.subtitle.orEmpty(), card)
+        out += ChatUpdate(chat, UpdateKind.NEEDS_YOU, card?.subtitle.orEmpty(), card, approval.message)
     }
 
     for (bot in bots) {
@@ -128,6 +130,9 @@ private fun CompanionState.lastLine(threadId: String): String {
         Message.Kind.SCREEN -> "Screenshot"
         Message.Kind.DIGEST -> ""
         Message.Kind.COMPACTION -> last.compaction?.chipText ?: last.text.orEmpty()
+        Message.Kind.WIDGET -> last.text?.takeIf { it.isNotBlank() }
+            ?: last.widget?.settled?.label?.takeIf { it.isNotBlank() }
+            ?: "Interactive card"
     }
 }
 

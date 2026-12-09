@@ -478,6 +478,33 @@ private fun MessageContent(
             detail = message.compaction?.summary ?: message.text.orEmpty(),
         )
         Message.Kind.SCREEN -> ScreenShot(chat.threadId, message)
+        // A server-authored interactive widget draws its own card. Taps that
+        // carry a server action go through Session.submitWidgetAction; the
+        // client-only ones (open_url / open_thread) run locally, reusing the
+        // same openLink / openThread path the bubbles and chips use.
+        Message.Kind.WIDGET -> {
+            val widget = message.widget
+            if (widget != null) {
+                val session = LocalCompanion.current.session
+                val botId = (chat as? Chat.BotChat)?.bot?.id
+                WidgetCardView(
+                    messageId = message.id,
+                    widget = widget,
+                    viewOnly = botId == null,
+                    onAction = { ref, values, other ->
+                        val target = botId
+                            ?: return@WidgetCardView Result.failure(IllegalStateException("This computer is offline."))
+                        session.submitWidgetAction(target, chat.threadId, message.id, ref, widget.rev, values, other)
+                    },
+                    openLink = { url -> openLink?.invoke(url, message) },
+                    openThread = { threadId ->
+                        openThread?.invoke(ThreadRef(botId = botId.orEmpty(), threadId = threadId))
+                    },
+                )
+            } else if (!message.text.isNullOrEmpty()) {
+                TextBubble(chat.threadId, message, endsRun, openLink, openAttachment)
+            }
+        }
         // Turn-audit chip (tool list + reply preview). Desktop shows it only
         // behind a "show tool calls" setting Android doesn't have; hide it.
         Message.Kind.DIGEST -> {}
@@ -1234,7 +1261,7 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
                             haptics.play(TactileAction.CHOOSE_APPROVAL)
                             answering = true
                             scope.launch {
-                                ApprovalAnswers.choose(session, chat, card, option)
+                                ApprovalAnswers.choose(session, chat, card, option, messageId = message.id)
                                 answering = false
                             }
                         },
@@ -1260,8 +1287,10 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
             // The grant key comes from the card. The phone never derives its
             // own, so it cannot permit something subtly wider than the computer
             // would have. The same goes for the answer: it is one of the options
-            // the card offered, never a string invented here.
+            // the card offered, never a string invented here. A question card
+            // never offers a standing tool grant, even if one rode along.
             val alwaysAllow = ApprovalChoices.alwaysAllowChoice(card)
+                ?.takeIf { card.requestType != "question" }
             if (alwaysAllow != null && chat is Chat.BotChat) {
                 TextButton(
                     onClick = {
@@ -1278,7 +1307,21 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
                 }
             }
         } else {
-            card.answered?.let {
+            val isJa = LocalAppStrings.current.isJa
+            // answeredText carries what the card was answered WITH. answered
+            // alone only records the behavior ("answer") once the harness
+            // settles a live ask, so a blank answeredText falls back to it.
+            // expired / stopped / dismissed are terminal too: no answer can
+            // come, so the card reads as settled, never pending.
+            val settledText = when {
+                !card.answeredText.isNullOrBlank() -> card.answeredText
+                !card.answered.isNullOrBlank() -> card.answered
+                card.expired == true -> if (isJa) "期限切れ" else "Expired"
+                card.stopped == true -> if (isJa) "停止済み" else "Stopped"
+                card.dismissed == true -> if (isJa) "辞退しました" else "Declined"
+                else -> null
+            }
+            settledText?.let { text ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1289,7 +1332,23 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
                         tint = secondaryTint,
                         modifier = Modifier.size(16.dp),
                     )
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                    Text(text, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                }
+            }
+            // A fixed card lists the whole answer: no free-text reply exists,
+            // so once it settles the options stay visible but inert, keeping
+            // the settled choice in the context it was picked from.
+            if (card.fixedOptions == true && card.options.isNotEmpty()) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    card.options.forEach { option ->
+                        Button(onClick = {}, enabled = false) {
+                            Text(option)
+                        }
+                    }
                 }
             }
         }

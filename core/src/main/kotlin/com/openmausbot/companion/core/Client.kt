@@ -11,10 +11,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -154,12 +156,15 @@ class CompanionClient(
         .writeTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
+    @Volatile
+    private var environmentVerifiedAtMs: Long = 0L
+
     private val streamingClient = baseClient.newBuilder()
         .followRedirects(baseClient.followRedirects && !connection.pairedWithServer)
         .followSslRedirects(baseClient.followSslRedirects && !connection.pairedWithServer)
         .dns(endpoint?.dns ?: baseClient.dns)
         .callTimeout(0, TimeUnit.MILLISECONDS)
-        .connectTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .connectTimeout(STREAM_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(STREAM_IDLE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .writeTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
@@ -196,6 +201,23 @@ class CompanionClient(
             publicClient.makeRequest("GET", "/.well-known/openmausbot/environment"),
             publicClient.actionClient.newBuilder().followRedirects(false).followSslRedirects(false).build(),
         )
+    }
+
+    /**
+     * Verify the server environment matches [Connection.serverEnvironmentId], caching a
+     * matching result for [ENVIRONMENT_CACHE_TTL_MS] so subsequent requests on the same
+     * client skip redundant preflights.
+     */
+    internal suspend fun verifyServerEnvironment() {
+        val expected = connection.serverEnvironmentId ?: return
+        val now = System.currentTimeMillis()
+        val verifiedAt = environmentVerifiedAtMs
+        if (verifiedAt > 0L && now - verifiedAt < ENVIRONMENT_CACHE_TTL_MS) return
+        if (environment().environmentId != expected) {
+            environmentVerifiedAtMs = 0L
+            throw APIError.Status(401, "This address belongs to a different server. Pair again to continue.")
+        }
+        environmentVerifiedAtMs = System.currentTimeMillis()
     }
 
     suspend fun health(): JsonObject = send(makeRequest("GET", "/api/health"))
@@ -679,6 +701,44 @@ class CompanionClient(
         ))
     }
 
+    suspend fun sendWidgetAction(
+        botId: String,
+        threadId: String,
+        sendId: String,
+        widgetAction: WidgetActionRequest,
+    ): SendReceipt {
+        if (!isSafeRouteId(threadId) || !isSafeSendId(sendId)) throw APIError.BadUrl
+        val body = buildJsonObject {
+            put("threadId", threadId)
+            put("sendId", sendId)
+            put("widgetAction", CompanionJson.encodeToJsonElement(WidgetActionRequest.serializer(), widgetAction))
+        }
+        return sendForReceipt(
+            makeRequest("POST", "/api/bots/${segment(botId)}/messages", body = body),
+        )
+    }
+
+    suspend fun patchCard(
+        botId: String,
+        messageId: String,
+        threadId: String,
+        answered: String?,
+        dismissed: Boolean,
+    ) {
+        val body = buildJsonObject {
+            answered?.let { put("answered", it) }
+            put("dismissed", dismissed)
+            put("threadId", threadId)
+        }
+        sendUnit(
+            makeRequest(
+                "PATCH",
+                "/api/bots/${segment(botId)}/cards/${segment(messageId)}",
+                body = body,
+            ),
+        )
+    }
+
     suspend fun respond(
         threadId: String,
         requestId: String,
@@ -988,7 +1048,9 @@ class CompanionClient(
         val raw = perform(request, requestClient)
         check(raw)
         return try {
-            CompanionJson.decodeFromString(raw.data.toString(Charsets.UTF_8))
+            withContext(Dispatchers.Default) {
+                CompanionJson.decodeFromString(raw.data.toString(Charsets.UTF_8))
+            }
         } catch (error: SerializationException) {
             throw APIError.Transport("The computer sent something this app couldn't read.", error)
         }
@@ -1009,9 +1071,11 @@ class CompanionClient(
         val raw = perform(request)
         check(raw)
         return try {
-            CompanionJson
-                .decodeFromString<SendReceiptBody>(raw.data.toString(Charsets.UTF_8))
-                .receipt()
+            withContext(Dispatchers.Default) {
+                CompanionJson
+                    .decodeFromString<SendReceiptBody>(raw.data.toString(Charsets.UTF_8))
+                    .receipt()
+            }
         } catch (_: SerializationException) {
             SendReceipt.Sent(threadId = null, steered = false)
         }
@@ -1022,10 +1086,8 @@ class CompanionClient(
         request: Request,
         requestClient: OkHttpClient = actionClient,
     ): RawResponse {
-        if (token != null && connection.serverEnvironmentId != null &&
-            environment().environmentId != connection.serverEnvironmentId
-        ) {
-            throw APIError.Status(401, "This address belongs to a different server. Pair again to continue.")
+        if (token != null && connection.serverEnvironmentId != null) {
+            verifyServerEnvironment()
         }
         return performUnchecked(request, requestClient)
     }
@@ -1084,6 +1146,8 @@ class CompanionClient(
         const val ALREADY_DRAINED = "no such queued message"
 
         private const val ACTION_TIMEOUT_SECONDS = 20L
+        private const val STREAM_CONNECT_TIMEOUT_SECONDS = 6L
+        private const val ENVIRONMENT_CACHE_TTL_MS = 5 * 60 * 1_000L
         private const val AVATAR_GENERATION_TIMEOUT_SECONDS = 150L
         /** The harness allows the updater three minutes; leave room to hear back. */
         private const val CLAUDE_UPDATE_TIMEOUT_SECONDS = 200L

@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 import okhttp3.OkHttpClient
 
 /**
@@ -819,26 +820,37 @@ class Session(
     }
 
     private suspend fun runStream() {
+        val triedRoutes = mutableSetOf<String>()
+        var initialPass = true
         while (currentCoroutineContext().isActive) {
             val activeClient = client ?: return
+            triedRoutes += activeClient.connection.baseUrl.toString()
             _status.value = Status.Connecting
             var receivedHello = false
+            var advancedToUntriedRoute = false
             try {
-                activeClient.connection.serverEnvironmentId?.let { expected ->
+                activeClient.connection.serverEnvironmentId?.let {
                     // Fail closed before sending the bearer if the address serves a new workspace.
-                    if (activeClient.environment().environmentId != expected) {
-                        _status.value = Status.Unauthorized
-                        return
+                    try {
+                        activeClient.verifyServerEnvironment()
+                    } catch (error: APIError.Status) {
+                        if (error.isUnauthorized) {
+                            _status.value = Status.Unauthorized
+                            return
+                        }
+                        throw error
                     }
                 }
                 eventsFn(activeClient, _state.value.cursor, screenWatchers > 0)
                     .collect { frame ->
                         currentCoroutineContext().ensureActive()
                         reconnectDelaySeconds = 0
+                        triedRoutes.clear()
 
                         when (val payload = frame.frame) {
                             is Frame.Hello -> {
                                 receivedHello = true
+                                initialPass = false
                                 if (!payload.resumed) {
                                     hydrate()
                                     _state.update { it.resetCursor(payload.cursor) }
@@ -872,17 +884,27 @@ class Session(
                     return
                 }
                 _status.value = Status.Offline(failureMessage(error))
+                val nextRouteUrl = client?.connection?.baseUrl?.toString()
+                if (initialPass && nextRouteUrl != null && nextRouteUrl !in triedRoutes) {
+                    advancedToUntriedRoute = true
+                }
             }
 
             if (!currentCoroutineContext().isActive) return
-            reconnectDelaySeconds = if (reconnectDelaySeconds == 0L) 1L else minOf(reconnectDelaySeconds * 2, 15L)
-            delay(reconnectDelaySeconds * 1_000)
+            if (advancedToUntriedRoute) {
+                // Initial route pass: fail over to an untried route without exponential backoff.
+                delay(50)
+            } else {
+                initialPass = false
+                reconnectDelaySeconds = if (reconnectDelaySeconds == 0L) 1L else minOf(reconnectDelaySeconds * 2, 15L)
+                delay(reconnectDelaySeconds * 1_000)
+            }
         }
     }
 
     private suspend fun hydrate() {
         val activeClient = client ?: return
-        val fleet = hydrateFn(activeClient, 50)
+        val fleet = hydrateFn(activeClient, 15)
         _state.update { it.hydrate(fleet) }
         notificationSink.setBadge(_state.value.unreadCount)
         // Deliberately off hydrate's critical path: this only words the
@@ -1447,13 +1469,83 @@ class Session(
         }
     }
 
+    suspend fun submitWidgetAction(
+        botId: String,
+        threadId: String,
+        messageId: String,
+        ref: String,
+        rev: Int,
+        values: Map<String, JsonElement> = emptyMap(),
+        other: Map<String, String> = emptyMap(),
+    ): Result<Unit> {
+        val activeClient = client ?: return Result.failure(APIError.Transport("This computer is offline."))
+        val sendId = UUID.randomUUID().toString()
+        val request = WidgetActionRequest(
+            messageId = messageId,
+            ref = ref,
+            rev = rev,
+            values = values.takeIf { it.isNotEmpty() },
+            other = other.takeIf { it.isNotEmpty() },
+        )
+        return try {
+            activeClient.sendWidgetAction(botId, threadId, sendId, request)
+            Result.success(Unit)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: APIError) {
+            if (error.isUnauthorized) _status.value = Status.Unauthorized
+            _actionError.value = error.message
+            Result.failure(error)
+        } catch (error: Throwable) {
+            _actionError.value = error.message
+            Result.failure(error)
+        }
+    }
+
     suspend fun answer(
         chat: Chat,
         card: OptionCard,
         choice: String,
         rememberingPermission: Boolean = true,
+        messageId: String? = null,
     ) {
-        val requestId = card.requestId ?: return
+        val requestId = card.requestId
+        if (requestId == null) {
+            val activeClient = client ?: return
+            val resolvedMessageId = messageId
+                ?: _state.value.transcript(chat.threadId).lastOrNull { it.card == card }?.id
+            if (resolvedMessageId != null) {
+                val targetMessage = _state.value.transcript(chat.threadId)
+                    .firstOrNull { it.id == resolvedMessageId }
+                if (targetMessage?.card != null) {
+                    val settledCard = targetMessage.card.copy(
+                        answered = choice,
+                        answeredText = choice,
+                        dismissed = true,
+                    )
+                    _state.update {
+                        it.apply(Frame.MessagePatch(chat.threadId, targetMessage.copy(card = settledCard)))
+                    }
+                }
+                if (chat is Chat.BotChat) {
+                    try {
+                        activeClient.patchCard(
+                            botId = chat.bot.id,
+                            messageId = resolvedMessageId,
+                            threadId = chat.threadId,
+                            answered = choice,
+                            dismissed = true,
+                        )
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Throwable) {
+                        // Best-effort: older servers may not expose PATCH /cards/{id}.
+                    }
+                }
+            }
+            send(choice, chat)
+            return
+        }
         if (
             rememberingPermission &&
             card.shouldRememberPermission(choice) &&
@@ -1583,11 +1675,15 @@ class Session(
         if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
     }
 
-    suspend fun loadOlder(threadId: String, maxPages: Int = 6): Boolean {
-        val activeClient = client ?: return false
-        var loadedAny = false
+    suspend fun loadOlder(
+        threadId: String,
+        reportError: Boolean = true,
+        maxPages: Int = 6,
+    ): Result<Int> {
+        val activeClient = client ?: return Result.failure(APIError.Transport("This computer is offline."))
+        var addedCount = 0
         var pagesFetched = 0
-        try {
+        return try {
             while (pagesFetched < maxPages) {
                 val current = _state.value
                 // Prefer the oldest message on the active visible branch; fall back to the
@@ -1604,20 +1700,19 @@ class Session(
                 _state.update { it.prepend(page, threadId) }
                 pagesFetched++
 
-                if (freshMessages.isNotEmpty()) {
-                    loadedAny = true
-                }
+                addedCount += freshMessages.size
                 val hasVisibleFresh = freshMessages.any { it.kind != Message.Kind.ACTIVITY }
                 val stillHasMore = page.hasMore == true
                 if (hasVisibleFresh || !stillHasMore || freshMessages.isEmpty()) {
                     break
                 }
             }
+            Result.success(addedCount)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            if (reportError) _actionError.value = error.message
+            Result.failure(error)
         }
-        return loadedAny
     }
 
     suspend fun image(threadId: String, messageId: String): ByteArray? =

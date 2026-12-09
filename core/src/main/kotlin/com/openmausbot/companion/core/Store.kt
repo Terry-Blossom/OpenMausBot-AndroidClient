@@ -196,7 +196,7 @@ data class CompanionState(
             rooms.map(Room::threadId)).distinct()
             .flatMap { threadId ->
                 visibleTranscript(threadId)
-                    .filter { it.card?.isPending == true }
+                    .filter { it.card?.let { card -> card.isPending && card.requestId != null } == true }
                     .map { PendingApproval(threadId, it) }
             }
             .sortedByDescending { it.message.at }
