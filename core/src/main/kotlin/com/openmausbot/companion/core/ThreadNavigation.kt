@@ -76,7 +76,17 @@ fun orderedThreads(
 
 /** Routine results are ordinary threads; only their internal per-run executions are hidden. */
 val Bot.visibleTasks: List<BotTask>
-    get() = tasks.orEmpty().filter { it.routineRunId == null }
+    get() = tasks.orEmpty().filter { it.routineRunId == null && !it.isDelegationRun }
+
+/**
+ * A thread a bot opened on a teammate through delegation. It is the working
+ * state of a coordination the person already watches through the owning
+ * thread's working row ("Checking in with the team"), not a conversation of
+ * its own — so like a routine run it stays addressable through [Bot.forTask]
+ * but out of every picker built on [visibleTasks].
+ */
+val BotTask.isDelegationRun: Boolean
+    get() = openedBy?.delegationId != null
 
 /**
  * Preserve saved folder order. Threads inside a folder follow pin, then

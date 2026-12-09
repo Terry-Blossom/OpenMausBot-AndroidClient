@@ -662,3 +662,62 @@ class MessageActionsTest {
         assertNull(MessageActions.editableText(plain.copy(role = Message.Role.BOT)))
     }
 }
+
+/**
+ * The round action at the composer's end: busy stops the turn, input sends,
+ * and neither sends twice. Busy outranks a draft — a send offered mid-turn
+ * would only earn a 409.
+ */
+class ComposerModeRulesTest {
+    @Test
+    fun `busy with a stoppable turn interrupts, draft or not`() {
+        assertEquals(
+            ComposerMode.INTERRUPT,
+            ComposerModeRules.mode(busy = true, canInterrupt = true, draft = "hi", attached = 0, preparing = false, sending = false),
+        )
+        assertEquals(
+            ComposerMode.INTERRUPT,
+            ComposerModeRules.mode(busy = true, canInterrupt = true, draft = "", attached = 0, preparing = false, sending = false),
+        )
+    }
+
+    @Test
+    fun `idle with input sends, without input idles`() {
+        assertEquals(
+            ComposerMode.SEND,
+            ComposerModeRules.mode(busy = false, canInterrupt = true, draft = "hi", attached = 0, preparing = false, sending = false),
+        )
+        assertEquals(
+            ComposerMode.SEND,
+            ComposerModeRules.mode(busy = false, canInterrupt = true, draft = "", attached = 1, preparing = false, sending = false),
+        )
+        assertEquals(
+            ComposerMode.IDLE,
+            ComposerModeRules.mode(busy = false, canInterrupt = true, draft = "  ", attached = 0, preparing = false, sending = false),
+        )
+    }
+
+    @Test
+    fun `in-flight sends idle instead of doubling`() {
+        assertEquals(
+            ComposerMode.IDLE,
+            ComposerModeRules.mode(busy = false, canInterrupt = true, draft = "hi", attached = 0, preparing = true, sending = false),
+        )
+        assertEquals(
+            ComposerMode.IDLE,
+            ComposerModeRules.mode(busy = false, canInterrupt = true, draft = "hi", attached = 0, preparing = false, sending = true),
+        )
+    }
+
+    @Test
+    fun `busy with no stoppable turn falls back to the send rules`() {
+        assertEquals(
+            ComposerMode.SEND,
+            ComposerModeRules.mode(busy = true, canInterrupt = false, draft = "hi", attached = 0, preparing = false, sending = false),
+        )
+        assertEquals(
+            ComposerMode.IDLE,
+            ComposerModeRules.mode(busy = true, canInterrupt = false, draft = "", attached = 0, preparing = false, sending = false),
+        )
+    }
+}

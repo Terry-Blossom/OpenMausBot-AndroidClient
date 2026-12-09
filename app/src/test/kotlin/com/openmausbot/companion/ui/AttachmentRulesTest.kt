@@ -53,6 +53,13 @@ class AttachmentRulesTest {
     }
 
     @Test
+    fun `a running turn takes send off the table`() {
+        assertFalse(AttachmentImportRules.canSend("hi", 0, preparing = false, sending = false, busy = true))
+        assertFalse(AttachmentImportRules.canSend("", 1, preparing = false, sending = false, busy = true))
+        assertTrue(AttachmentImportRules.canSend("hi", 0, preparing = false, sending = false, busy = false))
+    }
+
+    @Test
     fun `sizes read the way the Swift's byte formatter prints them`() {
         assertEquals("512 bytes", AttachmentImportRules.formatBytes(512))
         assertEquals("48 KB", AttachmentImportRules.formatBytes(48_000))

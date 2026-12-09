@@ -85,6 +85,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -790,6 +792,10 @@ private fun LoadedChat(
         // Cancels an in-flight permission prompt before it can open the
         // microphone after the message has already been sent.
         dictation.stop()
+        // The turn belongs to the interrupt button now: nothing sends into a
+        // running DM turn — no 409, no half-sent retry. Rooms stay sendable:
+        // one busy member does not block the whole channel.
+        if (chat is Chat.BotChat && chat.busy) return
         val text = (explicitText ?: draft).trim()
         // With attachments waiting, the message is the attachments plus
         // whatever was typed; the draft is cleared only once they are sent.
@@ -822,7 +828,7 @@ private fun LoadedChat(
             }
             return
         }
-        if (text.isEmpty()) return
+        if (text.isEmpty() || sendingMessage) return
         composer.onSend()
         // Clearing the draft closes the HUD through the rule above, which is
         // how iOS's `showCommandHUD = false` on submit happens as well.
@@ -831,10 +837,17 @@ private fun LoadedChat(
         // motor only: the sound there is an Apple system id with no counterpart
         // here, and the keyboard already owns that job on this platform.
         haptics.play(HapticCue.SEND)
-        // Deliberately not disabled while the bot is busy: the harness answers
-        // 409 and Session surfaces "The bot is busy — stop it first." That is a
-        // clearer answer than a dead button.
-        scope.launch { session.send(text, chat) }
+        // Held until the send returns so a second tap (or a second Return)
+        // cannot send the same words twice; the draft is already clear, and
+        // this closes the race behind it.
+        sendingMessage = true
+        scope.launch {
+            try {
+                session.send(text, chat)
+            } finally {
+                sendingMessage = false
+            }
+        }
     }
 
     fun selectCommand(command: SlashCommand) {
@@ -899,18 +912,25 @@ private fun LoadedChat(
         }
     }
 
-    val botTabs: List<BotTask> = remember(bot) {
+    val botTabs: List<BotTask> = remember(bot, threadId) {
         if (bot == null) emptyList()
-        else bot.visibleTasks.ifEmpty {
-            listOf(
-                BotTask(
-                    threadId = bot.threadId,
-                    title = strings.mainLabel,
-                    createdAt = bot.createdAt,
-                    busy = bot.busy,
-                    unread = bot.unread,
-                ),
-            )
+        else {
+            val listed = bot.visibleTasks
+            // A delegation run opens directly (from a notification) but never
+            // lists: keep the open thread tabbed so the strip still names it.
+            val withCurrent = if (listed.any { it.threadId == threadId }) listed
+            else bot.tasks?.firstOrNull { it.threadId == threadId }?.let { listed + it } ?: listed
+            withCurrent.ifEmpty {
+                listOf(
+                    BotTask(
+                        threadId = bot.threadId,
+                        title = strings.mainLabel,
+                        createdAt = bot.createdAt,
+                        busy = bot.busy,
+                        unread = bot.unread,
+                    ),
+                )
+            }
         }
     }
 
@@ -1196,6 +1216,14 @@ private fun LoadedChat(
             }
 
             if (!showRoomFeed) {
+            // The stop behind the round action: the bot itself in a DM, the
+            // working member in a room. Null where no turn can be stopped,
+            // and the button keeps the send rules instead.
+            val interruptTarget = bot
+                ?: roomChat?.room?.busyBotId?.let { state.bot(it) }
+            val onInterruptAction: (() -> Unit)? = interruptTarget?.let { target ->
+                { scope.launch { session.interrupt(target) } }
+            }
             Composer(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -1270,6 +1298,7 @@ private fun LoadedChat(
                     dictation.toggle(capturing = draft)
                 },
                 onSend = { submit() },
+                onInterrupt = onInterruptAction,
                 onVoice = if (bot != null) {
                     {
                         focusManager.clearFocus()
@@ -2066,8 +2095,14 @@ private fun Composer(
     onRemoveAttachment: (PendingMessageAttachment) -> Unit,
     onDismissError: () -> Unit,
     shiftEnterOnly: Boolean = false,
+    /** Stop the running turn. Null where no turn can be stopped: the round
+     * action then keeps the send rules instead of becoming an interrupt. */
+    onInterrupt: (() -> Unit)? = null,
 ) {
-    val canSend = AttachmentImportRules.canSend(draft, attachments.size, preparing, sending)
+    // Busy outranks everything while a turn can be stopped: the round action
+    // is the stop, and send is off — a mid-turn send would only earn a 409.
+    val interrupt = busy && onInterrupt != null
+    val canSend = AttachmentImportRules.canSend(draft, attachments.size, preparing, sending, busy = interrupt)
     val inFlight = preparing || sending
     // Held as the state rather than unwrapped with `by`: read inside the layer
     // block, the turn is a new frame, not a new composition of the composer.
@@ -2246,6 +2281,17 @@ private fun Composer(
                     // the rule also asks where it came from.
                     modifier = Modifier
                         .fillMaxWidth()
+                        // Arrow keys move the cursor, never the focus: the +,
+                        // mic and round action beside the field stay touchable
+                        // (and TalkBack-reachable), but a DPAD Left/Right/Up/
+                        // Down must not pull the cursor out of the draft.
+                        // Tab still moves on — these only trap directions.
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                        }
                         .onPreviewKeyEvent { event ->
                             val sends = ComposerReturn.sends(
                                 isReturnKey = event.key == Key.Enter || event.key == Key.NumPadEnter,
@@ -2291,19 +2337,26 @@ private fun Composer(
                 }
             }
 
-            // Voice while there is nothing to send (where the chat has a voice);
-            // send otherwise. Always the one white circle.
-            val voice = !canSend && onVoice != null
+            // The stop while a turn runs (where it can be stopped); otherwise
+            // voice while there is nothing to send (where the chat has a
+            // voice), send otherwise. Always the one white circle.
+            val voice = !interrupt && !canSend && onVoice != null
             TouchTarget(
-                onClick = { if (voice) onVoice?.invoke() else onSend() },
-                enabled = voice || canSend,
+                onClick = {
+                    when {
+                        interrupt -> onInterrupt?.invoke()
+                        voice -> onVoice?.invoke()
+                        else -> onSend()
+                    }
+                },
+                enabled = interrupt || voice || canSend,
                 size = COMPOSER_HEIGHT,
             ) {
                 Box(
                     modifier = Modifier
                         .size(COMPOSER_GLYPH_TILE)
                         .background(
-                            if (voice || canSend) {
+                            if (interrupt || voice || canSend) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
@@ -2312,7 +2365,18 @@ private fun Composer(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (voice) {
+                    if (interrupt) {
+                        // The stop square, drawn: the core icon set carries
+                        // no stop glyph and `-extended` is deliberately
+                        // unused, so this one box is the whole icon.
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(RoundedCornerShape(2.5.dp))
+                                .background(MaterialTheme.colorScheme.onPrimary)
+                                .semantics { contentDescription = "Interrupt" },
+                        )
+                    } else if (voice) {
                         Icon(
                             painter = painterResource(R.drawable.ic_voice_wave),
                             contentDescription = "Talk to $name",

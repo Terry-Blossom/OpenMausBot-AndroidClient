@@ -513,6 +513,32 @@ object Reactions {
             .sortedBy { it.emoji }
 }
 
+/** What the round action at the composer's end does. Busy outranks everything:
+ * while the turn runs the button stops it; otherwise it sends when there is
+ * something to send and idles when there is not. */
+enum class ComposerMode { INTERRUPT, SEND, IDLE }
+
+object ComposerModeRules {
+    /**
+     * [busy] is read first on purpose: a send offered mid-turn would only earn
+     * a 409, so the composer offers the stop instead. [canInterrupt] is false
+     * where no turn can be stopped (a room whose busy bot is unknown), in
+     * which case the composer falls back to the send rules.
+     */
+    fun mode(
+        busy: Boolean,
+        canInterrupt: Boolean,
+        draft: String,
+        attached: Int,
+        preparing: Boolean,
+        sending: Boolean,
+    ): ComposerMode = when {
+        busy && canInterrupt -> ComposerMode.INTERRUPT
+        AttachmentImportRules.canSend(draft, attached, preparing, sending) -> ComposerMode.SEND
+        else -> ComposerMode.IDLE
+    }
+}
+
 /** The five commands, by what selecting one does rather than by its label. */
 enum class SlashCommandId { COMPUTER, TASKS, DIFF, RETRY, STEER }
 

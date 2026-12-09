@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -174,15 +175,22 @@ private fun MemorySubPage(
     var teamItems by remember(bot.id) { mutableStateOf<List<BotMemoryTeamItem>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
+    val connectionStatus by session.status.collectAsState()
 
     LaunchedEffect(bot.id, bot.threadId, reloadKey) {
         loading = true
         failed = false
+        val errorBefore = session.actionError
         val mainMem = session.fetchBotMemoryFile(bot.id, "MEMORY.md")
         val threadMem = session.fetchBotThreadMemory(bot.id, bot.threadId)
         val teamMem = session.fetchTeamMemory(bot.id)
         if (mainMem == null && threadMem == null && teamMem == null) {
-            failed = true
+            // "Nothing saved yet" answers 404, which the fetches swallow
+            // without raising actionError — so a null trio with no fresh
+            // error is an empty memory to edit, not a failure. Offline and
+            // real errors keep the retry screen.
+            val freshError = session.actionError?.takeIf { it != errorBefore }
+            failed = freshError != null || connectionStatus is Session.Status.Offline
         } else {
             memoryText = mainMem?.content.orEmpty()
             threadMemoryText = threadMem?.content.orEmpty()
@@ -199,6 +207,9 @@ private fun MemorySubPage(
         SubPageError(strings) { reloadKey++ }
         return
     }
+    // All three fetches came back empty without an error: nothing saved yet.
+    // Say so explicitly rather than showing three blank fields in silence.
+    val nothingSaved = memoryText.isBlank() && threadMemoryText.isBlank() && teamItems.isEmpty()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -210,6 +221,17 @@ private fun MemorySubPage(
             style = MaterialTheme.typography.bodySmall,
             color = secondaryTint,
         )
+        if (nothingSaved) {
+            Text(
+                text = if (isJa) {
+                    "まだ保存された記憶はありません。下の欄に入力して保存できます。"
+                } else {
+                    "Nothing saved yet. Type below and save to start its memory."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryTint,
+            )
+        }
         Text(
             text = if (isJa) "長期記憶 (MEMORY.md)" else "Long-term memory (MEMORY.md)",
             style = MaterialTheme.typography.labelLarge,
@@ -775,11 +797,21 @@ internal fun ProfileLibraryTab(
 ) {
     var loading by remember(bot.id) { mutableStateOf(true) }
     var library by remember(bot.id) { mutableStateOf<BotLibraryResponse?>(null) }
+    var loadFailed by remember(bot.id) { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
+    val connectionStatus by session.status.collectAsState()
 
     LaunchedEffect(bot.id, reloadKey) {
         loading = true
+        loadFailed = false
+        val errorBefore = session.actionError
         library = session.fetchBotLibrary(bot.id)
+        // A missing library answers 404, swallowed by the fetch: null with no
+        // fresh error is "nothing saved yet", not a failure.
+        if (library == null) {
+            val freshError = session.actionError?.takeIf { it != errorBefore }
+            loadFailed = freshError != null || connectionStatus is Session.Status.Offline
+        }
         loading = false
     }
 
@@ -789,7 +821,14 @@ internal fun ProfileLibraryTab(
     }
     val data = library
     if (data == null) {
-        SubPageError(strings) { reloadKey++ }
+        if (loadFailed) {
+            SubPageError(strings) { reloadKey++ }
+        } else {
+            EmptyState(
+                title = strings.libraryTab,
+                description = if (isJa) "保存されたページ・アプリ・ファイルはまだありません。" else "No pages, apps, or files yet.",
+            )
+        }
         return
     }
     if (data.pages.isEmpty() && data.apps.isEmpty() && data.files.isEmpty()) {

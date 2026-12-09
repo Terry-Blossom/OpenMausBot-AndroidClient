@@ -236,6 +236,26 @@ class ThreadNavigationTest {
     }
 
     @Test
+    fun delegationOpenedThreadsStayAddressableButOutOfPickers() {
+        val delegation = task("handoff").copy(
+            title = "Scout ←→ Helper",
+            busy = true,
+            activity = "working",
+            openedBy = ThreadOpener("scout", "Scout", "d1", 2.0),
+        )
+        val grouped = bot.copy(tasks = listOf(task("mine"), delegation))
+        assertTrue(delegation.isDelegationRun)
+        assertFalse(task("mine").isDelegationRun)
+        // Pickers (thread sheet, tab strip, updates, search) skip it …
+        assertEquals(listOf("mine"), grouped.visibleTasks.map { it.threadId })
+        assertEquals(listOf("mine"), grouped.threadGroups().single().tasks.map { it.threadId })
+        assertTrue(grouped.threadGroups("scout").isEmpty())
+        // … but opening it directly still resolves, and its wait still shows
+        // as a wait on the owning thread rather than as work here.
+        assertEquals("handoff", grouped.forTask("handoff")?.threadId)
+    }
+
+    @Test
     fun projectsDecodeWithoutChangingOlderPayloads() {
         val projects = CompanionJson.decodeFromString<BotProject>("""{"id":"p","name":"Plans"}""")
         assertNull(projects.emoji)

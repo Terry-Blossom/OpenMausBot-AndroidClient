@@ -88,8 +88,8 @@ object AttachmentImportRules {
         attached < AttachmentPolicy.MAXIMUM_ITEMS && !preparing && !sending
 
     /** `canSend` in the Swift: text or an attachment, and nothing in flight. */
-    fun canSend(draft: String, attached: Int, preparing: Boolean, sending: Boolean): Boolean =
-        (draft.isNotBlank() || attached > 0) && !preparing && !sending
+    fun canSend(draft: String, attached: Int, preparing: Boolean, sending: Boolean, busy: Boolean = false): Boolean =
+        (draft.isNotBlank() || attached > 0) && !preparing && !sending && !busy
 
     /** `ByteCountFormatter` with `.file`: KB/MB with one decimal, bytes below a kilobyte. */
     fun formatBytes(bytes: Long): String = when {

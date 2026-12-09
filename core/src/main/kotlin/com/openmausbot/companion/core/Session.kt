@@ -2118,13 +2118,13 @@ class Session(
         runCatchingApi { it.deleteBotSkill(botId, name); true } ?: false
 
     suspend fun fetchBotMemoryFile(botId: String, path: String = "MEMORY.md"): BotMemoryFileResponse? =
-        runCatchingApi { it.botMemoryFile(botId, path) }
+        runCatchingApi(suppressNotFound = true) { it.botMemoryFile(botId, path) }
 
     suspend fun saveBotMemoryFile(botId: String, path: String, content: String): Boolean =
         runCatchingApi { it.saveBotMemoryFile(botId, path, content); true } ?: false
 
     suspend fun fetchBotThreadMemory(botId: String, threadId: String): BotMemoryFileResponse? =
-        runCatchingApi { it.botThreadMemory(botId, threadId) }
+        runCatchingApi(suppressNotFound = true) { it.botThreadMemory(botId, threadId) }
 
     suspend fun saveBotThreadMemory(botId: String, threadId: String, content: String): Boolean =
         runCatchingApi { it.saveBotThreadMemory(botId, threadId, content); true } ?: false
@@ -2145,7 +2145,7 @@ class Session(
         runCatchingApi { it.threadEvents(threadId, limit) }
 
     suspend fun fetchBotLibrary(botId: String): BotLibraryResponse? =
-        runCatchingApi { it.botLibrary(botId) }
+        runCatchingApi(suppressNotFound = true) { it.botLibrary(botId) }
 
     suspend fun fetchBrowserSites(botId: String): BrowserSitesResponse? =
         runCatchingApi { it.browserSites(botId) }
