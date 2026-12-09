@@ -1513,7 +1513,7 @@ private fun ChatHeader(
                 .padding(start = 10.dp, end = 10.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!isLandscape) {
+            if (!isLandscape && !menuOpen) {
                 BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
                 Spacer(Modifier.width(4.dp))
             }

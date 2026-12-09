@@ -34,6 +34,20 @@ class NotificationMappingTest {
         assertEquals("openmaus.thread-9.Allow?", NotificationMapping.dedupeId(notification, null))
     }
 
+    @Test
+    fun displayTitlePrefersBotName() {
+        val notification = frame("done", title = "秘書が完了しました")
+        assertEquals("Scout", NotificationMapping.displayTitle(notification))
+    }
+
+    @Test
+    fun displayTitleFallsBackToTitleThenBotId() {
+        val blankName = frame("done").copy(botName = "  ", title = "従来タイトル")
+        assertEquals("従来タイトル", NotificationMapping.displayTitle(blankName))
+        val blankBoth = frame("done").copy(botName = "", title = "  ")
+        assertEquals("b1", NotificationMapping.displayTitle(blankBoth))
+    }
+
     private fun frame(
         kind: String,
         threadId: String = "t1",

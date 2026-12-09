@@ -44,7 +44,7 @@ class LocalNotificationPoster(
         )
         // The shade is SystemUI's window, so the app's reading-direction policy
         // has to travel inside the string. See NotificationText.
-        val title = NotificationText.anchored(notification.title)
+        val title = NotificationText.anchored(NotificationMapping.displayTitle(notification))
         val body = NotificationText.anchored(notification.body)
         val builder = NotificationCompat.Builder(appContext, channelId)
             // The app's own mark, monochrome as the status bar requires.

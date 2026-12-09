@@ -32,4 +32,15 @@ object NotificationMapping {
     }
 
     fun isHighImportance(notification: NotificationFrame): Boolean = notification.isBlocking
+
+    /**
+     * Shade title: the bot's name only. The server's sentence-style `title`
+     * ("X finished", "needs approval") stays out of the title slot; it
+     * remains reachable via [dedupeId]'s seq-null fallback.
+     */
+    fun displayTitle(notification: NotificationFrame): String = when {
+        notification.botName.isNotBlank() -> notification.botName
+        notification.title.isNotBlank() -> notification.title
+        else -> notification.botId
+    }
 }
