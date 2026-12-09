@@ -121,6 +121,110 @@ class InlineMarkdownTest {
         assertEquals("https://example.com/a b", spans.single().link)
     }
 
+    // Autolinks: most replies paste the URL itself rather than spelling
+    // `[label](url)`, and a bare URL rendered as plain text is a link nobody
+    // can tap.
+
+    @Test
+    fun `a bare https url is a link`() {
+        val spans = InlineMarkdown.parse("see https://example.com/a now")
+        assertEquals("https://example.com/a", spans[1].text)
+        assertEquals("https://example.com/a", spans[1].link)
+        assertNull(spans[0].link)
+        assertNull(spans[2].link)
+    }
+
+    @Test
+    fun `a bare http url with a port is a link`() {
+        val spans = InlineMarkdown.parse("http://localhost:3000/x?y=1")
+        assertEquals("http://localhost:3000/x?y=1", spans.single().link)
+    }
+
+    @Test
+    fun `a bare www url links to https`() {
+        val spans = InlineMarkdown.parse("see www.example.com/a now")
+        val linked = spans.single { it.link != null }
+        assertEquals("www.example.com/a", linked.text)
+        assertEquals("https://www.example.com/a", linked.link)
+    }
+
+    @Test
+    fun `an angle wrapped url is a link without the brackets`() {
+        val spans = InlineMarkdown.parse("see <https://example.com/a> now")
+        val linked = spans.single { it.link != null }
+        assertEquals("https://example.com/a", linked.text)
+        assertEquals("https://example.com/a", linked.link)
+        assertEquals("see https://example.com/a now", InlineMarkdown.plain(spans))
+    }
+
+    @Test
+    fun `sentence punctuation after a bare url is not part of it`() {
+        val spans = InlineMarkdown.parse("see https://example.com/a. Then go.")
+        val linked = spans.single { it.link != null }
+        assertEquals("https://example.com/a", linked.text)
+        assertEquals("https://example.com/a", linked.link)
+        assertEquals("see https://example.com/a. Then go.", InlineMarkdown.plain(spans))
+    }
+
+    @Test
+    fun `a closing bracket belonging to the prose is not part of a bare url`() {
+        val spans = InlineMarkdown.parse("(https://example.com/a) and (https://e/foo(bar))")
+        assertEquals(
+            listOf("https://example.com/a", "https://e/foo(bar)"),
+            spans.mapNotNull { it.link },
+        )
+        assertEquals("(https://example.com/a) and (https://e/foo(bar))", InlineMarkdown.plain(spans))
+    }
+
+    @Test
+    fun `a bare url in a code span stays code`() {
+        val spans = InlineMarkdown.parse("`https://example.com/a`")
+        assertEquals(listOf("https://example.com/a" to setOf(InlineStyle.CODE)), styles("`https://example.com/a`"))
+        assertTrue(spans.all { it.link == null })
+    }
+
+    @Test
+    fun `a url glued to a word is not an autolink`() {
+        val spans = InlineMarkdown.parse("ahttps://example.com")
+        assertTrue(spans.all { it.link == null })
+        assertEquals("ahttps://example.com", InlineMarkdown.plain(spans))
+    }
+
+    @Test
+    fun `a bare url inside a link label keeps the label destination`() {
+        val spans = InlineMarkdown.parse("[https://inner.example](https://outer.example)")
+        assertEquals("https://outer.example", spans.single().link)
+        assertEquals("https://inner.example", spans.single().text)
+    }
+
+    @Test
+    fun `a bare url inside emphasis is a link`() {
+        val spans = InlineMarkdown.parse("**https://example.com/a**")
+        assertEquals("https://example.com/a", spans.single().text)
+        assertEquals("https://example.com/a", spans.single().link)
+        assertEquals(setOf(InlineStyle.BOLD), spans.single().styles)
+    }
+
+    @Test
+    fun `a hostless scheme is not an autolink`() {
+        assertTrue(InlineMarkdown.parse("https://").all { it.link == null })
+        assertTrue(InlineMarkdown.parse("https:// next").all { it.link == null })
+        assertTrue(InlineMarkdown.parse("www.localhost").all { it.link == null })
+    }
+
+    @Test
+    fun `growing a bare url loses nothing at any prefix`() {
+        val full = "see https://example.com/a?b=1 now"
+        for (length in 0..full.length) {
+            val prefix = full.take(length)
+            assertEquals(
+                prefix,
+                InlineMarkdown.plain(InlineMarkdown.parse(prefix)),
+                "prefix of $length characters was not rendered verbatim",
+            )
+        }
+    }
+
     @Test
     fun `link labels may carry emphasis`() {
         val spans = InlineMarkdown.parse("[**bold link**](https://example.com)")
@@ -149,7 +253,12 @@ class InlineMarkdownTest {
 
     @Test
     fun `an unterminated link is literal`() {
-        assertEquals(listOf("[label](https://ex" to emptySet<InlineStyle>()), styles("[label](https://ex"))
+        // The bracketed label never becomes a link, and no character is lost.
+        // The half-typed destination is a bare URL in plain text, so it does
+        // autolink on its own — the same run the finished link will own.
+        val spans = InlineMarkdown.parse("[label](https://ex")
+        assertEquals("[label](https://ex", InlineMarkdown.plain(spans))
+        assertEquals(listOf(null, "https://ex"), spans.map { it.link })
         assertEquals(listOf("[label" to emptySet<InlineStyle>()), styles("[label"))
     }
 
@@ -197,7 +306,9 @@ class InlineMarkdownTest {
     fun `a destination containing a space is not a link`() {
         val spans = InlineMarkdown.parse("[x](https://e trailing text)")
         assertEquals("[x](https://e trailing text)", InlineMarkdown.plain(spans))
-        assertTrue(spans.all { it.link == null })
+        // Not a markdown link — but the bare URL inside the literal text is
+        // still an autolink, exactly as GFM treats it, and only that run is.
+        assertEquals(listOf("https://e"), spans.mapNotNull { it.link })
     }
 
     @Test
@@ -357,7 +468,9 @@ class InlineMarkdownTest {
         )) {
             val spans = InlineMarkdown.parse(source)
             assertEquals(source, InlineMarkdown.plain(spans), source)
-            assertTrue(spans.all { it.link == null }, source)
+            // The malformed markdown link invents no destination; the bare
+            // URL in the literal text autolinks to itself and no further.
+            assertEquals(listOf("https://e"), spans.mapNotNull { it.link }, source)
         }
     }
 

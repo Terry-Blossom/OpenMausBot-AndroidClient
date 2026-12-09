@@ -17,7 +17,8 @@ enum class InlineStyle { BOLD, ITALIC, CODE, STRIKE }
  * runs. iOS hands the same job to Foundation
  * (`AttributedString(markdown:options:.inlineOnlyPreservingWhitespace)`), whose
  * supported set is bold, italic, code spans, strikethrough and links — so that is
- * exactly the set understood here. Markwon would be a 300KB dependency and a
+ * exactly the set understood here, plus the autolinks Foundation attaches to a
+ * bare or `<…>`-wrapped URL. Markwon would be a 300KB dependency and a
  * second block parser competing with `:core`'s.
  *
  * Two rules matter more than completeness, because this renders a reply while it
@@ -136,6 +137,35 @@ object InlineMarkdown {
                 buffer.append(character)
                 index += 1
                 continue
+            }
+
+            // Autolinks: a reply that pastes a bare `https://…` (or writes
+            // `<https://…>`) never spells it `[label](url)`, so without this
+            // the URL renders as plain text and a tap on it does nothing —
+            // the reported "links cannot be tapped", while the spelled-out
+            // markdown links beside it work. Inside a link label the outer
+            // destination already owns the run; inside a code span this loop
+            // never sees the characters at all.
+            if (link == null && character == '<') {
+                val auto = angleAutolink(source, index)
+                if (auto != null) {
+                    flush()
+                    out += InlineSpan(auto.text, styles, auto.url)
+                    index = auto.end + 1
+                    continue
+                }
+            }
+            if (link == null &&
+                (character == 'h' || character == 'H' || character == 'w' || character == 'W') &&
+                autolinkBoundary(source, index)
+            ) {
+                val auto = bareAutolink(source, index)
+                if (auto != null) {
+                    flush()
+                    out += InlineSpan(auto.text, styles, auto.url)
+                    index = auto.end + 1
+                    continue
+                }
             }
 
             buffer.append(character)
@@ -349,6 +379,93 @@ object InlineMarkdown {
             null
         }
     }
+
+    private data class Autolink(val text: String, val url: String, val end: Int)
+
+    /**
+     * A bare `http://` / `https://` / `www.` run starting at [from], in the
+     * GFM autolink shape: it runs to whitespace, and sentence punctuation
+     * clinging to its tail (the full stop of the sentence it ends, a closing
+     * bracket that belongs to the prose around it) is not part of the
+     * destination. Returns null for anything that is not a URL with a host,
+     * so a half-typed `https://` stays literal text while it grows.
+     */
+    private fun bareAutolink(source: String, from: Int): Autolink? {
+        val www = source.regionMatches(from, "www.", 0, 4, ignoreCase = true)
+        val schemeLength = when {
+            source.regionMatches(from, "https://", 0, 8, ignoreCase = true) -> 8
+            source.regionMatches(from, "http://", 0, 7, ignoreCase = true) -> 7
+            www -> 4
+            else -> return null
+        }
+        var end = from
+        while (end < source.length && !isAutolinkStop(source[end])) end += 1
+        // Sentence punctuation and brackets unbalanced within the run belong
+        // to the surrounding prose (`see https://e/a.` / `(https://e/a)`).
+        while (end > from) {
+            val last = source[end - 1]
+            when {
+                last in AUTOLINK_TRAILING_PUNCTUATION -> end -= 1
+                last == ')' && countIn(source, from, end, ')') > countIn(source, from, end, '(') -> end -= 1
+                last == ']' && countIn(source, from, end, ']') > countIn(source, from, end, '[') -> end -= 1
+                last == '}' && countIn(source, from, end, '}') > countIn(source, from, end, '{') -> end -= 1
+                else -> break
+            }
+        }
+        val text = source.substring(from, end)
+        val host = text.substring(schemeLength).takeWhile { it != '/' && it != '?' && it != '#' }
+        if (host.isEmpty()) return null
+        // `www.` alone is not a host: GFM wants a further dot in the domain.
+        if (www && '.' !in text.substring(4).takeWhile { it != '/' && it != '?' && it != '#' }) return null
+        return Autolink(text, if (www) "https://$text" else text, end - 1)
+    }
+
+    /** `<https://…>` — the brackets are syntax, so the run shows the URL itself. */
+    private fun angleAutolink(source: String, from: Int): Autolink? {
+        val start = from + 1
+        val schemeLength = when {
+            source.regionMatches(start, "https://", 0, 8, ignoreCase = true) -> 8
+            source.regionMatches(start, "http://", 0, 7, ignoreCase = true) -> 7
+            else -> return null
+        }
+        var end = start
+        while (end < source.length && source[end] != '>' && !isAutolinkStop(source[end])) end += 1
+        if (end >= source.length || source[end] != '>' || end <= start + schemeLength) return null
+        val text = source.substring(start, end)
+        val host = text.substring(schemeLength).takeWhile { it != '/' && it != '?' && it != '#' }
+        if (host.isEmpty()) return null
+        return Autolink(text, text, end)
+    }
+
+    /**
+     * An autolink opens at the start of a run of text or after whitespace or
+     * an opening bracket/quote — never glued to the word before it, so
+     * `ahttps://e` stays the word it looks like. Inside emphasis the run
+     * arrives as its own substring, whose start is a boundary by construction.
+     */
+    private fun autolinkBoundary(source: String, from: Int): Boolean {
+        if (from == 0) return true
+        val before = source[from - 1]
+        return before.isWhitespace() || before in AUTOLINK_OPENERS
+    }
+
+    /**
+     * Where a bare URL ends: whitespace, a control, the `<` of following
+     * markup, or Japanese prose punctuation — a URL pasted into a Japanese
+     * sentence is followed by `。` or `」` with no space to stop at.
+     */
+    private fun isAutolinkStop(character: Char): Boolean =
+        character.isWhitespace() || isControl(character) || character == '<' || character in AUTOLINK_STOPS
+
+    private fun countIn(source: String, from: Int, until: Int, character: Char): Int {
+        var count = 0
+        for (index in from until until) if (source[index] == character) count += 1
+        return count
+    }
+
+    private val AUTOLINK_OPENERS = setOf('(', '[', '{', '"', '\'', '*', '_', '~', '`', '「', '『', '（', '【')
+    private val AUTOLINK_STOPS = setOf('、', '。', '，', '．', '：', '；', '！', '？', '「', '」', '『', '』', '（', '）', '【', '】', '・')
+    private val AUTOLINK_TRAILING_PUNCTUATION = setOf('?', '!', '.', ',', ':', '*', '_', '~', '"', '\'')
 
     /**
      * The index just past a title beginning at [from], or null when it never
