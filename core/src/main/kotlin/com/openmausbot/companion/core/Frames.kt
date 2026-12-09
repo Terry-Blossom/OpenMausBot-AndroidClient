@@ -1,16 +1,20 @@
 package com.openmausbot.companion.core
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -34,6 +38,56 @@ data class NotificationFrame(
     val isBlocking: Boolean get() = kind == "approval" || kind == "question"
 }
 
+/**
+ * Accepts both the desktop server's object shape (`{ "kind": "...", "at": ... }`)
+ * -> `true` and legacy boolean (`true`/`false`) or `null` values for `quiet`.
+ */
+object FlexibleQuietSerializer : KSerializer<Boolean?> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): Boolean? {
+        val input = decoder as? JsonDecoder
+            ?: throw SerializationException("quiet can only be decoded from JSON")
+        return when (val element = input.decodeJsonElement()) {
+            is JsonNull -> null
+            is JsonObject -> true
+            is JsonPrimitive -> element.booleanOrNull
+            else -> null
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: Boolean?) {
+        val output = encoder as? JsonEncoder
+            ?: throw SerializationException("quiet can only be encoded as JSON")
+        output.encodeJsonElement(if (value == null) JsonNull else JsonPrimitive(value))
+    }
+}
+
+/**
+ * Accepts both the desktop server's string array (`["line1", "line2"]`) and
+ * legacy single-string (`"line1"`) or `null` values for `tail`.
+ */
+object FlexibleTailSerializer : KSerializer<List<String>> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): List<String> {
+        val input = decoder as? JsonDecoder
+            ?: throw SerializationException("tail can only be decoded from JSON")
+        return when (val element = input.decodeJsonElement()) {
+            is JsonNull -> emptyList()
+            is JsonArray -> element.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            is JsonPrimitive -> element.contentOrNull?.takeIf { it.isNotEmpty() }?.let(::listOf) ?: emptyList()
+            else -> emptyList()
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: List<String>) {
+        val output = encoder as? JsonEncoder
+            ?: throw SerializationException("tail can only be encoded as JSON")
+        output.encodeJsonElement(JsonArray(value.map(::JsonPrimitive)))
+    }
+}
+
 @Serializable
 data class RuntimeEvent(
     val type: String,
@@ -47,10 +101,16 @@ data class RuntimeEvent(
     val itemId: String? = null,
     val target: String? = null,
     val detail: String? = null,
+    @Serializable(with = FlexibleQuietSerializer::class)
     val quiet: Boolean? = null,
-    val tail: String? = null,
+    @SerialName("tail")
+    @Serializable(with = FlexibleTailSerializer::class)
+    val tailLines: List<String> = emptyList(),
     val itemType: String? = null,
-)
+) {
+    /** Backward-compatible single-line view of [tailLines]. */
+    val tail: String? get() = tailLines.lastOrNull()
+}
 
 /** Latest live activity status for a running thread, matching the desktop store. */
 data class ThreadRuntimeStatus(
@@ -62,8 +122,11 @@ data class ThreadRuntimeStatus(
     val itemId: String? = null,
     val streamKind: String? = null,
     val quiet: Boolean = false,
-    val tail: String? = null,
-)
+    val tailLines: List<String> = emptyList(),
+) {
+    /** Backward-compatible single-line view of [tailLines]. */
+    val tail: String? get() = tailLines.lastOrNull()
+}
 
 @Serializable(with = FrameSerializer::class)
 sealed interface Frame {

@@ -32,10 +32,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -67,6 +69,7 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -88,6 +91,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.AttachedMessageContent
@@ -1433,8 +1437,10 @@ fun WorkingBubble(
     waitingOnTeammate: Boolean = false,
     runtimeStatus: com.openmausbot.companion.core.ThreadRuntimeStatus? = null,
     threadTitle: String? = null,
+    rawTranscript: List<Message> = emptyList(),
 ) {
     val clock = remember { MausFrameClock() }
+    val haptics = rememberHaptics()
     val language by LocalCompanion.current.chatPreferences.language.collectAsState()
     val isJa = language == com.openmausbot.companion.storage.AppLanguage.JA
     var phraseIndex by remember { mutableStateOf(0) }
@@ -1471,51 +1477,181 @@ fun WorkingBubble(
             phraseIndex = phraseIndex,
         )
     }
+    val details = remember(rawTranscript, runtimeStatus, isJa) {
+        WorkingSteps.build(rawTranscript, runtimeStatus, isJa = isJa)
+    }
+    val hasDetails = details.steps.isNotEmpty() || details.tailLines.isNotEmpty()
+    var expanded by remember(chat?.threadId ?: name) { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "workingChevron",
+    )
     val bright = MaterialTheme.colorScheme.onSurface
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     // The reference's live line: the bot's face, then a line of status whose
     // light sweeps left to right — no bubble, nothing that becomes the reply.
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
-            .semantics(mergeDescendants = true) {
-                contentDescription = LiveTail.workingLabel(name, isJa)
-                liveRegion = LiveRegionMode.Polite
-            },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (chat != null) {
-            ChatAvatar(chat = chat, size = 30.dp, state = MausState.WORKING)
-        } else {
-            MausAvatar(color = color, size = 30.dp, state = MausState.WORKING)
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = bright,
-            maxLines = 1,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
             modifier = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    // Read in the draw phase: each frame repaints the sweep without
-                    // recomposing the row, let alone the transcript.
-                    val band = size.width * SHIMMER_BAND
-                    val travel = size.width + band * 2
-                    val t = if (moving) (clock.nanos.longValue / 1_000_000L % SHIMMER_PERIOD_MS) / SHIMMER_PERIOD_MS.toFloat() else 1f
-                    val x = -band + travel * t
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(dim, bright, dim),
-                            startX = x - band,
-                            endX = x + band,
-                        ),
-                        blendMode = BlendMode.SrcIn,
-                    )
+                .fillMaxWidth()
+                .then(
+                    if (hasDetails) {
+                        Modifier.clickable(role = Role.Button) {
+                            haptics.play(TactileAction.TOGGLE_ACTIVITY_RUN)
+                            expanded = !expanded
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = LiveTail.workingLabel(name, isJa)
+                    liveRegion = LiveRegionMode.Polite
                 },
-        )
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (chat != null) {
+                ChatAvatar(chat = chat, size = 30.dp, state = MausState.WORKING)
+            } else {
+                MausAvatar(color = color, size = 30.dp, state = MausState.WORKING)
+            }
+            Row(
+                modifier = Modifier.weight(1f, fill = false),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = bright,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            // Read in the draw phase: each frame repaints the sweep without
+                            // recomposing the row, let alone the transcript.
+                            val band = size.width * SHIMMER_BAND
+                            val travel = size.width + band * 2
+                            val t = if (moving) (clock.nanos.longValue / 1_000_000L % SHIMMER_PERIOD_MS) / SHIMMER_PERIOD_MS.toFloat() else 1f
+                            val x = -band + travel * t
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(dim, bright, dim),
+                                    startX = x - band,
+                                    endX = x + band,
+                                ),
+                                blendMode = BlendMode.SrcIn,
+                            )
+                        },
+                )
+                if (hasDetails) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = secondaryTint,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(chevronRotation),
+                    )
+                }
+            }
+        }
+        if (hasDetails && expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 42.dp, top = 4.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
+                    .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                details.steps.forEach { step ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier.size(14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when (step.state) {
+                                WorkingStepState.RUNNING -> CircularProgressIndicator(
+                                    modifier = Modifier.size(11.dp),
+                                    strokeWidth = 1.5.dp,
+                                )
+                                WorkingStepState.DONE -> Text(
+                                    text = "✓",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppColors.status.success,
+                                )
+                                WorkingStepState.FAILED -> Text(
+                                    text = "✕",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = step.label,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 17.sp,
+                                ),
+                                color = if (step.state == WorkingStepState.RUNNING) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    secondaryTint
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            step.detail?.let { detail ->
+                                Text(
+                                    text = detail,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp,
+                                    ),
+                                    color = secondaryTint.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (details.tailLines.isNotEmpty()) {
+                    Text(
+                        text = details.tailLines.joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = secondaryTint,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                            .padding(8.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

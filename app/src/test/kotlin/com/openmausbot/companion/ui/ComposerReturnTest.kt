@@ -25,4 +25,14 @@ class ComposerReturnTest {
         assertFalse(ComposerReturn.sends(isReturnKey = true, keyDown = false, shift = false, fromSoftwareKeyboard = false))
         assertFalse(ComposerReturn.sends(isReturnKey = false, keyDown = true, shift = false, fromSoftwareKeyboard = false))
     }
+
+    @Test
+    fun shiftEnterOnlyModeRequiresShiftAndIgnoresBareEnter() {
+        assertTrue(ComposerReturn.sends(isReturnKey = true, keyDown = true, shift = true, fromSoftwareKeyboard = false, shiftEnterOnly = true))
+        assertTrue(ComposerReturn.sends(isReturnKey = true, keyDown = true, shift = true, fromSoftwareKeyboard = true, shiftEnterOnly = true))
+        assertFalse(ComposerReturn.sends(isReturnKey = true, keyDown = true, shift = false, fromSoftwareKeyboard = false, shiftEnterOnly = true))
+        assertFalse(ComposerReturn.sends(isReturnKey = true, keyDown = true, shift = false, fromSoftwareKeyboard = true, shiftEnterOnly = true))
+        assertFalse(ComposerReturn.sends(isReturnKey = true, keyDown = false, shift = true, fromSoftwareKeyboard = false, shiftEnterOnly = true))
+        assertFalse(ComposerReturn.sends(isReturnKey = false, keyDown = true, shift = true, fromSoftwareKeyboard = false, shiftEnterOnly = true))
+    }
 }

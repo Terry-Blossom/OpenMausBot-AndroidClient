@@ -135,6 +135,14 @@ data class NotificationTarget private constructor(
 }
 
 @Serializable
+data class ToolStep(
+    val activity: String? = null,
+    val target: String? = null,
+    val file: String? = null,
+    val detail: String? = null,
+)
+
+@Serializable
 data class ToolActivity(
     val name: String,
     val ok: Boolean? = null,
@@ -146,6 +154,10 @@ data class ToolActivity(
      * the command to run by hand. Older computers omit it.
      */
     val claudeUpdate: Boolean? = null,
+    val itemId: String? = null,
+    val label: String? = null,
+    val rescue: Boolean? = null,
+    val step: ToolStep? = null,
 )
 
 /**

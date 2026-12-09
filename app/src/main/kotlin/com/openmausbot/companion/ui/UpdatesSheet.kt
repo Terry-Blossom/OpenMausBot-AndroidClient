@@ -245,11 +245,13 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
     // Tab 2: 既読 (Read) — done inbox rows, items marked read, and settled non-busy chats
     val readItems = remember(updates, summaries, inboxView, state.bots, state.rooms, markedReadIds, isJa) {
         val readLabel = if (isJa) "既読" else "Read"
+        val seenIds = mutableSetOf<String>()
         val fromServerDone = inboxView?.rows.orEmpty()
             .filter { it.done == true || it.tab == "done" }
             .sortedByDescending { it.at }
             .mapNotNull { row ->
                 val chat = resolveChatForRow(row) ?: return@mapNotNull null
+                if (!seenIds.add(chat.conversationId)) return@mapNotNull null
                 ChatUpdate(
                     chat = chat,
                     kind = UpdateKind.TO_REVIEW,
@@ -258,12 +260,11 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                         ?: readLabel,
                 )
             }
-        val seenIds = fromServerDone.map { it.chat.conversationId }.toMutableSet()
         val fromMarked = updates
             .filter { it.chat.conversationId in markedReadIds && seenIds.add(it.chat.conversationId) }
             .map { it.copy(kind = UpdateKind.TO_REVIEW) }
         val settledSummaries = summaries
-            .filter { !it.chat.busy && (!it.chat.unread || it.chat.conversationId in markedReadIds) && it.chat.conversationId !in seenIds }
+            .filter { !it.chat.busy && (!it.chat.unread || it.chat.conversationId in markedReadIds) && seenIds.add(it.chat.conversationId) }
             .sortedByDescending { summary ->
                 if (summary.lastActivity > 0) summary.lastActivity
                 else when (val c = summary.chat) {

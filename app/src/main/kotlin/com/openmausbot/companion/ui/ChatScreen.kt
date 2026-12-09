@@ -255,14 +255,15 @@ private fun LoadedChat(
     var roomSummariesLoading by remember(roomChat?.room?.id) { mutableStateOf(roomChat != null) }
     LaunchedEffect(roomChat?.room?.id, roomChat?.room?.tasks?.size, roomFeedOpen) {
         val currentRoom = roomChat?.room ?: return@LaunchedEffect
+        if (!roomFeedOpen) return@LaunchedEffect
         roomSummariesLoading = true
-        roomSummaries = session.fetchRoomThreadsSummary(currentRoom.id)
+        val fetched = session.fetchRoomThreadsSummary(currentRoom.id)
+        if (fetched != null) {
+            roomSummaries = fetched
+        }
         roomSummariesLoading = false
     }
     val showRoomFeed = roomChat != null && roomFeedOpen && (roomSummaries != null || roomSummariesLoading)
-    BackHandler(enabled = roomChat != null && !roomFeedOpen && roomSummaries != null) {
-        roomFeedOpen = true
-    }
     // Words this computer is holding until the running turn settles.
     val queuedSends = state.pendingQueued[threadId].orEmpty()
     val steeringInstanceIds by session.steeringInstanceIds.collectAsState()
@@ -482,12 +483,24 @@ private fun LoadedChat(
     val rawTranscript = remember(state, threadId) { state.visibleTranscript(threadId) }
     val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
     val quickReplies by environment.chatPreferences.quickReplies.collectAsState()
+    val sendOnlyWithShiftEnter by environment.chatPreferences.sendOnlyWithShiftEnter.collectAsState()
     // The source transcript stays intact for approvals, mascot state and
     // pagination. Only the rendered rows fold activity according to the local
     // preference, so changing the choice never mutates server state.
     val transcript = remember(rawTranscript, activityDetail) {
         transcriptRows(rawTranscript, activityDetail)
     }
+    val distinctBotSenders = remember(transcript, chat) {
+        transcript.mapNotNull { row ->
+            val m = (row as? TranscriptRow.Single)?.message ?: return@mapNotNull null
+            if (m.role != Message.Role.BOT) return@mapNotNull null
+            if (m.kind == Message.Kind.ACTIVITY || (m.kind == Message.Kind.DIGEST && m.text.isNullOrBlank())) {
+                return@mapNotNull null
+            }
+            m.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
+        }.toSet()
+    }
+    val isMultiSpeaker = chat is Chat.RoomChat || distinctBotSenders.size > 1
     var expandedTurns by remember(threadId) { mutableStateOf(emptySet<String>()) }
     var revealedTurnMessageId by remember(threadId) { mutableStateOf<String?>(null) }
     val predictiveChips = remember(quickReplies) {
@@ -635,6 +648,10 @@ private fun LoadedChat(
     LaunchedEffect(threadId, tail, liveText?.length ?: 0) {
         if (liveCount == 0 || itemCount == 0) return@LaunchedEffect
         listState.scrollToItem(itemCount - 1)
+    }
+    // Jumping to a search hit or notification in a room opens the thread directly.
+    LaunchedEffect(focusedMessageId) {
+        if (focusedMessageId != null) roomFeedOpen = false
     }
     // A search hit lands on its message.
     LaunchedEffect(focusedMessageId, transcript.size) {
@@ -829,7 +846,13 @@ private fun LoadedChat(
     // Back dismisses an open panel before it leaves the screen — the platform's
     // own gesture, applied to the HUD the way it already was to the + sheet.
     BackHandler(enabled = !tabOverviewOpen && !showingPlus && hudOpen) { closeHud() }
-    BackHandler(enabled = !tabOverviewOpen && !showingPlus && !hudOpen) { leaveToRoster() }
+    BackHandler(enabled = !tabOverviewOpen && !showingPlus && !hudOpen) {
+        if (roomChat != null && !roomFeedOpen && roomSummaries != null) {
+            roomFeedOpen = true
+        } else {
+            leaveToRoster()
+        }
+    }
 
     val botTabs: List<BotTask> = remember(bot) {
         if (bot == null) emptyList()
@@ -943,7 +966,7 @@ private fun LoadedChat(
                                 enabled = !loadingOlder,
                                 onClick = {
                                     if (loadingOlder) return@TextButton
-                                    val anchor = transcript.firstOrNull()?.id
+                                    val anchor = transcript.firstOrNull()?.head?.id
                                     loadingOlder = true
                                     scope.launch {
                                         try {
@@ -1015,28 +1038,36 @@ private fun LoadedChat(
                                     textAlign = TextAlign.Center,
                                 )
                             }
-                            val distinctBotSenders = remember(transcript, chat) {
-                                transcript.mapNotNull { row ->
-                                    val m = (row as? TranscriptRow.Single)?.message ?: return@mapNotNull null
-                                    if (m.role != Message.Role.BOT) null
-                                    else m.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
-                                }.toSet()
-                            }
-                            val isMultiSpeaker = chat is Chat.RoomChat || distinctBotSenders.size > 1
                             when (message) {
                                 is TranscriptRow.Single -> {
                                     val msg = message.message
-                                    val currentSpeakerId = if (msg.role == Message.Role.BOT) {
+                                    val isVisibleNonActivity = msg.kind != Message.Kind.ACTIVITY &&
+                                        !(msg.kind == Message.Kind.DIGEST && msg.text.isNullOrBlank())
+                                    val currentSpeakerId = if (msg.role == Message.Role.BOT && isVisibleNonActivity) {
                                         msg.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
                                     } else null
-                                    val prevSingle = (transcript.getOrNull(index - 1) as? TranscriptRow.Single)?.message
-                                    val prevSpeakerId = if (prevSingle?.role == Message.Role.BOT) {
-                                        prevSingle.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
-                                    } else null
+                                    var prevSpeakerId: String? = null
+                                    for (i in index - 1 downTo 0) {
+                                        val prevRow = transcript[i]
+                                        if (prevRow is TranscriptRow.ActivityRun) continue
+                                        if (prevRow is TranscriptRow.Single) {
+                                            val pm = prevRow.message
+                                            if (pm.kind == Message.Kind.ACTIVITY ||
+                                                (pm.kind == Message.Kind.DIGEST && pm.text.isNullOrBlank())
+                                            ) {
+                                                continue
+                                            }
+                                            prevSpeakerId = if (pm.role == Message.Role.BOT) {
+                                                pm.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
+                                            } else null
+                                        }
+                                        break
+                                    }
                                     val isOtherBotInBotChat = chat is Chat.BotChat &&
                                         msg.from != null &&
                                         msg.from?.botId != chat.bot.id
                                     val showSenderHeader = msg.role == Message.Role.BOT &&
+                                        isVisibleNonActivity &&
                                         (isOtherBotInBotChat || isMultiSpeaker) &&
                                         currentSpeakerId != prevSpeakerId
                                     MessageRow(
@@ -1086,6 +1117,7 @@ private fun LoadedChat(
                                     waitingOnTeammate = activeBot?.waitingOnTeammate == true,
                                     runtimeStatus = state.threadStatuses[chat.threadId],
                                     threadTitle = activeTaskTitle,
+                                    rawTranscript = rawTranscript,
                                 )
                             } else {
                                 StreamingBubble(text = liveText, reasoning = liveReasoning)
@@ -1263,6 +1295,7 @@ private fun LoadedChat(
                 onSelectCommand = { selectCommand(it) },
                 // A chip is the whole message, sent on the tap.
                 onSelectChip = { submit(it.prompt) },
+                shiftEnterOnly = sendOnlyWithShiftEnter,
             )
             }
         }
@@ -1988,6 +2021,7 @@ private fun Composer(
     attachmentError: String?,
     onRemoveAttachment: (PendingMessageAttachment) -> Unit,
     onDismissError: () -> Unit,
+    shiftEnterOnly: Boolean = false,
 ) {
     val canSend = AttachmentImportRules.canSend(draft, attachments.size, preparing, sending)
     val inFlight = preparing || sending
@@ -2175,6 +2209,7 @@ private fun Composer(
                                 shift = event.isShiftPressed,
                                 fromSoftwareKeyboard =
                                     event.nativeKeyEvent.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD,
+                                shiftEnterOnly = shiftEnterOnly,
                             )
                             if (sends) onSend()
                             sends

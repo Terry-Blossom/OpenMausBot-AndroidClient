@@ -98,6 +98,7 @@ fun SettingsScreen(
     val notifications by environment.notifications.access.collectAsState()
     val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
     val language by environment.chatPreferences.language.collectAsState()
+    val sendOnlyWithShiftEnter by environment.chatPreferences.sendOnlyWithShiftEnter.collectAsState()
     val strings = remember(language) { AppStrings.forLanguage(language) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
@@ -280,7 +281,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (matches(strings.chatAndDisplay, strings.activityDetail, strings.quickReplies, strings.showProviderIcons, "chat", "provider")) {
+            if (matches(strings.chatAndDisplay, strings.activityDetail, strings.quickReplies, strings.showProviderIcons, strings.sendOnlyWithShiftEnter, "chat", "provider", "shift", "enter", "送信")) {
                 val ctx = LocalContext.current
                 LaunchedEffect(ctx) { UiPreferences.init(ctx) }
                 val showProviderIcons by UiPreferences.showProviderIcons.collectAsState()
@@ -333,6 +334,33 @@ fun SettingsScreen(
                         Switch(
                             checked = showProviderIcons,
                             onCheckedChange = { UiPreferences.setShowProviderIcons(ctx, it) },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = strings.sendOnlyWithShiftEnter,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = strings.sendOnlyWithShiftEnterCaption,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = secondaryTint,
+                            )
+                        }
+                        Switch(
+                            checked = sendOnlyWithShiftEnter,
+                            onCheckedChange = { environment.chatPreferences.setSendOnlyWithShiftEnter(it) },
                         )
                     }
                 }

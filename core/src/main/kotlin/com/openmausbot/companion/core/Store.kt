@@ -586,7 +586,7 @@ data class CompanionState(
                         detail = event.detail,
                         itemId = event.itemId,
                         quiet = event.quiet == true,
-                        tail = event.tail,
+                        tailLines = event.tailLines,
                     )
                 ),
             )

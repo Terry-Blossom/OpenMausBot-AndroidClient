@@ -87,4 +87,18 @@ class ChatPreferencesTest {
         assertEquals(room, prefs.restoringThread(room, "computer"))
     }
 
+    @Test
+    fun `send only with shift enter defaults to false and persists`() {
+        val name = "chat-shift-enter"
+        val prefs = store(name)
+        assertEquals(false, prefs.sendOnlyWithShiftEnter.value)
+
+        prefs.setSendOnlyWithShiftEnter(true)
+        assertEquals(true, prefs.sendOnlyWithShiftEnter.value)
+        assertEquals(true, store(name).sendOnlyWithShiftEnter.value)
+
+        prefs.setSendOnlyWithShiftEnter(false)
+        assertEquals(false, store(name).sendOnlyWithShiftEnter.value)
+    }
+
 }

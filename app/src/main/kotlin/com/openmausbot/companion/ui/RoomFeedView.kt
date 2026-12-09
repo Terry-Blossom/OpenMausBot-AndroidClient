@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import android.view.KeyCharacterMap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -98,6 +106,14 @@ internal fun RoomFeedView(
     }
 
     var draft by remember(room.id) { mutableStateOf("") }
+    val sendOnlyWithShiftEnter by LocalCompanion.current.chatPreferences.sendOnlyWithShiftEnter.collectAsState()
+    val submitDraft = {
+        val text = draft.trim()
+        if (text.isNotEmpty()) {
+            draft = ""
+            onCreateThreadAndSend(text)
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -184,7 +200,20 @@ internal fun RoomFeedView(
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     maxLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent { event ->
+                            val sends = ComposerReturn.sends(
+                                isReturnKey = event.key == Key.Enter || event.key == Key.NumPadEnter,
+                                keyDown = event.type == KeyEventType.KeyDown,
+                                shift = event.isShiftPressed,
+                                fromSoftwareKeyboard =
+                                    event.nativeKeyEvent.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD,
+                                shiftEnterOnly = sendOnlyWithShiftEnter,
+                            )
+                            if (sends) submitDraft()
+                            sends
+                        },
                 )
             }
             val canSend = draft.trim().isNotEmpty()
@@ -196,13 +225,7 @@ internal fun RoomFeedView(
                         if (canSend) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceContainerHighest,
                     )
-                    .clickable(enabled = canSend) {
-                        val text = draft.trim()
-                        if (text.isNotEmpty()) {
-                            draft = ""
-                            onCreateThreadAndSend(text)
-                        }
-                    },
+                    .clickable(enabled = canSend) { submitDraft() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -275,24 +298,29 @@ private fun RoomFeedThreadCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = openerName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = openerColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                val timestamp = formatFeedRelativeTime(item.sortAt, isJa)
-                if (timestamp.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        text = timestamp,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = openerName,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = openerColor,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    val timestamp = formatFeedRelativeTime(item.sortAt, isJa)
+                    if (timestamp.isNotEmpty()) {
+                        Text(
+                            text = timestamp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Spacer(Modifier.weight(1f))
                 if (isWaiting || isUnread) {
                     Box(
                         modifier = Modifier

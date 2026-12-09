@@ -76,6 +76,9 @@ class ChatPreferences(
     private val _chatFontSize = MutableStateFlow(ChatFontSize.fromWire(prefs.getString(CHAT_FONT_SIZE, null)))
     val chatFontSize: StateFlow<ChatFontSize> = _chatFontSize.asStateFlow()
 
+    private val _sendOnlyWithShiftEnter = MutableStateFlow(prefs.getBoolean(SEND_ONLY_WITH_SHIFT_ENTER, false))
+    val sendOnlyWithShiftEnter: StateFlow<Boolean> = _sendOnlyWithShiftEnter.asStateFlow()
+
     private val _quickReplies = MutableStateFlow(loadQuickReplies(_language.value))
     val quickReplies: StateFlow<List<QuickReply>> = _quickReplies.asStateFlow()
 
@@ -110,6 +113,12 @@ class ChatPreferences(
         if (_chatFontSize.value == size && prefs.contains(CHAT_FONT_SIZE)) return
         prefs.edit().putString(CHAT_FONT_SIZE, size.wireValue).apply()
         _chatFontSize.value = size
+    }
+
+    fun setSendOnlyWithShiftEnter(enabled: Boolean) {
+        if (_sendOnlyWithShiftEnter.value == enabled && prefs.contains(SEND_ONLY_WITH_SHIFT_ENTER)) return
+        prefs.edit().putBoolean(SEND_ONLY_WITH_SHIFT_ENTER, enabled).apply()
+        _sendOnlyWithShiftEnter.value = enabled
     }
 
     fun setQuickReplies(replies: List<QuickReply>) {
@@ -162,6 +171,7 @@ class ChatPreferences(
         private const val LANGUAGE = "companion.prefs.language"
         private const val THEME_MODE = "companion.prefs.themeMode"
         private const val CHAT_FONT_SIZE = "companion.prefs.chatFontSize"
+        private const val SEND_ONLY_WITH_SHIFT_ENTER = "companion.prefs.sendOnlyWithShiftEnter"
 
         val JAPANESE_DEFAULT_QUICK_REPLIES: List<QuickReply> = listOf(
             QuickReply("default.ja.continue", "続けて", "続けてください", "next"),
