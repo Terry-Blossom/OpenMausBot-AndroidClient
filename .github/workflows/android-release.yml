@@ -44,7 +44,6 @@ jobs:
           else
             RAW_TAG="${GITHUB_REF_NAME#v}"
             echo "VERSION_NAME=$RAW_TAG" >> "$GITHUB_ENV"
-            echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
             echo "TAG_NAME=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
           fi
 
@@ -68,10 +67,11 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease \
-            -PversionName="$VERSION_NAME" \
-            -PversionCode="$VERSION_CODE" \
-            --no-daemon
+          GRADLE_ARGS=(-PversionName="$VERSION_NAME" --no-daemon)
+          if [[ -n "${VERSION_CODE:-}" ]]; then
+            GRADLE_ARGS+=(-PversionCode="$VERSION_CODE")
+          fi
+          ./gradlew :app:assembleRelease "${GRADLE_ARGS[@]}"
 
       - name: Prepare release APK file
         run: |
