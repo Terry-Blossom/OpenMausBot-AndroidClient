@@ -1161,7 +1161,7 @@ private fun LoadedChat(
                             .align(Alignment.TopCenter)
                             .zIndex(2f)
                             .widthIn(max = CHAT_CONTENT_MAX_WIDTH)
-                            .padding(top = 54.dp),
+                            .padding(top = 61.dp),
                     )
                 }
             }
@@ -1383,7 +1383,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
 // transcript disappears into under it: ~90% of the page at the top, gone by
 // 126 dp, as measured on the reference.
 private val HEADER_CLEARANCE = 64.dp
-private val TAB_HEADER_CLEARANCE = 104.dp
+private val TAB_HEADER_CLEARANCE = 110.dp
 private val HEADER_FADE = 126.dp
 
 /**
@@ -1428,14 +1428,18 @@ private fun ChatHeader(
                 .height(HEADER_FADE)
                 .background(Brush.verticalGradient(listOf(page.copy(alpha = 0.92f), page.copy(alpha = 0f)))),
         )
+        val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 10.dp, end = 10.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
-            Spacer(Modifier.width(4.dp))
+            if (!isLandscape) {
+                BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
+                Spacer(Modifier.width(4.dp))
+            }
             Box(modifier = Modifier.weight(1f)) {
                 NamePill(chat = chat, face = face, onOpen = onOpenProfile)
             }
@@ -1567,6 +1571,7 @@ private fun BrowserTabStrip(
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
+            .height(34.dp)
             .padding(horizontal = PAGE_MARGIN),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1656,8 +1661,7 @@ private fun BrowserTabStrip(
         item(key = "new-tab") {
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .size(36.dp)
+                    .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
                     .border(androidx.compose.ui.unit.Dp.Hairline, AppColors.hairline, RoundedCornerShape(10.dp))
