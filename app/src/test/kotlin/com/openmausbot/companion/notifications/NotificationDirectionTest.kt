@@ -372,13 +372,14 @@ class NotificationDirectionTest {
     private fun postedBody(body: String): String = postedExtra(Notification.EXTRA_TEXT, body = body)
 
     private fun postedTitle(title: String): String =
-        postedExtra(Notification.EXTRA_TITLE, title = title)
+        postedExtra(Notification.EXTRA_TITLE, title = title, botName = title)
 
     /** Posts one frame through the real poster and reads [extra] back off it. */
     private fun postedExtra(
         extra: String,
         title: String = "Luna finished",
         body: String = "done",
+        botName: String = "Luna",
     ): String {
         val context = RuntimeEnvironment.getApplication() as Application
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -388,7 +389,7 @@ class NotificationDirectionTest {
             NotificationFrame(
                 kind = "done",
                 botId = "luna",
-                botName = "Luna",
+                botName = botName,
                 threadId = "t1",
                 title = title,
                 body = body,
