@@ -501,6 +501,7 @@ private fun LoadedChat(
     val liveText = streaming?.takeIf { tail == TranscriptTail.STREAM }
     val liveReasoning = reasoning?.takeIf { tail == TranscriptTail.REASONING }
     val hasMore = state.hasMore[threadId] == true
+    var loadingOlder by remember(threadId) { mutableStateOf(false) }
     // What stops the predictive chips from covering the one question on screen
     // that only a person can answer.
     val pendingApproval = remember(rawTranscript) {
@@ -939,36 +940,57 @@ private fun LoadedChat(
                     if (hasMore) {
                         item(key = LOAD_EARLIER_KEY) {
                             TextButton(
+                                enabled = !loadingOlder,
                                 onClick = {
-                                    // Keep the reader where they were: after older
-                                    // messages are prepended, sit back on the one
-                                    // that used to be at the top.
+                                    if (loadingOlder) return@TextButton
                                     val anchor = transcript.firstOrNull()?.id
+                                    loadingOlder = true
                                     scope.launch {
-                                        session.loadOlder(threadId)
-                                        if (anchor == null) return@launch
-                                        val fresh = session.state.value
-                                        val freshRows = transcriptRows(
-                                            fresh.visibleTranscript(threadId),
-                                            activityDetail,
-                                        )
-                                        val index = freshRows.indexOfFirst { row ->
-                                            row.id == anchor || row.containsMessage(anchor)
+                                        try {
+                                            session.loadOlder(threadId)
+                                            if (anchor == null) return@launch
+                                            val fresh = session.state.value
+                                            val freshRows = transcriptRows(
+                                                fresh.visibleTranscript(threadId),
+                                                activityDetail,
+                                            )
+                                            val index = freshRows.indexOfFirst { row ->
+                                                row.id == anchor || row.containsMessage(anchor)
+                                            }
+                                            if (index <= 0) return@launch
+                                            // Land just above the previous top message so the newly
+                                            // loaded older messages are immediately visible instead
+                                            // of scrolled completely off-screen above the viewport.
+                                            val offset = if (fresh.hasMore[threadId] == true) 1 else 0
+                                            listState.scrollToItem((index + offset - 1).coerceAtLeast(offset))
+                                        } finally {
+                                            loadingOlder = false
                                         }
-                                        if (index < 0) return@launch
-                                        // The "load earlier" row is item 0 for as
-                                        // long as there is still more to fetch.
-                                        val offset = if (fresh.hasMore[threadId] == true) 1 else 0
-                                        listState.scrollToItem(index + offset)
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 val isJa = LocalAppStrings.current.isJa
-                                Text(
-                                    if (isJa) "過去のメッセージを読み込む" else "Load earlier messages",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
+                                if (loadingOlder) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Text(
+                                            if (isJa) "読み込み中…" else "Loading…",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        if (isJa) "過去のメッセージを読み込む" else "Load earlier messages",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
                             }
                         }
                     }

@@ -1583,15 +1583,41 @@ class Session(
         if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
     }
 
-    suspend fun loadOlder(threadId: String) {
-        val activeClient = client ?: return
-        val oldest = _state.value.transcript(threadId).firstOrNull() ?: return
+    suspend fun loadOlder(threadId: String, maxPages: Int = 6): Boolean {
+        val activeClient = client ?: return false
+        var loadedAny = false
+        var pagesFetched = 0
         try {
-            val page = activeClient.messages(threadId, before = oldest.id, limit = 50)
-            _state.update { it.prepend(page, threadId) }
+            while (pagesFetched < maxPages) {
+                val current = _state.value
+                // Prefer the oldest message on the active visible branch; fall back to the
+                // raw transcript, skipping client-local optimistic placeholder IDs.
+                val visible = current.visibleTranscript(threadId)
+                val raw = current.transcript(threadId)
+                val oldest = (visible.firstOrNull { !it.id.startsWith("local-") }
+                    ?: raw.firstOrNull { !it.id.startsWith("local-") }
+                    ?: raw.firstOrNull()) ?: break
+
+                val knownIds = raw.mapTo(mutableSetOf(), Message::id)
+                val page = activeClient.messages(threadId, before = oldest.id, limit = 50)
+                val freshMessages = page.messages.filterNot { it.id in knownIds }
+                _state.update { it.prepend(page, threadId) }
+                pagesFetched++
+
+                if (freshMessages.isNotEmpty()) {
+                    loadedAny = true
+                }
+                val hasVisibleFresh = freshMessages.any { it.kind != Message.Kind.ACTIVITY }
+                val stillHasMore = page.hasMore == true
+                if (hasVisibleFresh || !stillHasMore || freshMessages.isEmpty()) {
+                    break
+                }
+            }
         } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             _actionError.value = error.message
         }
+        return loadedAny
     }
 
     suspend fun image(threadId: String, messageId: String): ByteArray? =
