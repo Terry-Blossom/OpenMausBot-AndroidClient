@@ -463,12 +463,10 @@ object SearchHitRole {
 /**
  * What a message offers the clipboard.
  *
- * Selection covers the settled bubbles, but a gesture can only belong to one
- * owner: where text selection claims the long press, the reactions menu does
- * not open, and where the menu opens, selection did not start. A Copy action in
- * that menu makes the outcome the same either way, which is the point — the
- * reader wants the command, the URL or the approval detail, not a particular
- * gesture.
+ * The long press belongs to the message menu. Body text is selectable only
+ * while that one message is the selection target, so the two gestures never
+ * share a press. Copy is still in the menu for the reader who wants the
+ * command, the URL or the approval detail without selecting it.
  */
 object MessageActions {
     /** The text worth putting on the clipboard, or null when there is none. */
@@ -499,6 +497,27 @@ object MessageActions {
         if (AttachedMessageContent.parse(raw).attachments.isNotEmpty()) return null
         return raw
     }
+}
+
+/** The message the composer will quote. [snippet] is already collapsed. */
+data class ReplyTarget(val messageId: String, val snippet: String)
+
+/**
+ * The quote prefixed to an outgoing chat message. Pure: the composer calls
+ * [outgoing] with the snippet it is showing and the text the person typed.
+ */
+object ReplyQuote {
+    const val SNIPPET_MAX: Int = 120
+
+    private val COLLAPSE_WHITESPACE = Regex("\\s+")
+
+    /** Newlines and runs of whitespace become one space, then trim, then cut. */
+    fun snippet(text: String): String =
+        COLLAPSE_WHITESPACE.replace(text, " ").trim().take(SNIPPET_MAX)
+
+    /** Empty [snippet] leaves [typed] untouched. Otherwise a markdown quote. */
+    fun outgoing(snippet: String, typed: String): String =
+        if (snippet.isEmpty()) typed else "> $snippet\n\n$typed"
 }
 
 /** Reactions, grouped for display. `by == "user"` is yours. */

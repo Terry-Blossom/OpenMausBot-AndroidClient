@@ -60,6 +60,10 @@ fun AssistantTurnChip(
     openLink: (String, Message) -> Unit,
     openAttachment: (DisplayedMessageAttachment, Message, DownloadedFile?) -> Unit,
     openThread: (ThreadRef) -> Unit,
+    selectingMessageId: String? = null,
+    onStartSelecting: (String) -> Unit = {},
+    onEndSelecting: () -> Unit = {},
+    onReply: (Message) -> Unit = {},
 ) {
     val haptics = rememberHaptics()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -98,7 +102,17 @@ fun AssistantTurnChip(
                     }
                 }
                 Box(Modifier.bringIntoViewRequester(requester)) {
-                    MessageRow(chat, message, openLink = openLink, openAttachment = openAttachment, openThread = openThread)
+                    MessageRow(
+                        chat,
+                        message,
+                        openLink = openLink,
+                        openAttachment = openAttachment,
+                        openThread = openThread,
+                        selectingMessageId = selectingMessageId,
+                        onStartSelecting = onStartSelecting,
+                        onEndSelecting = onEndSelecting,
+                        onReply = onReply,
+                    )
                 }
             }
         }
@@ -106,11 +120,15 @@ fun AssistantTurnChip(
 }
 
 @Composable
-fun WebhookMessageBody(content: WebhookMessageContent) {
+fun WebhookMessageBody(content: WebhookMessageContent, selectable: Boolean = false) {
     var expanded by remember(content) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Webhook task", style = MaterialTheme.typography.labelMedium, color = BubbleColor.mineText)
-        SelectionContainer {
+        if (selectable) {
+            SelectionContainer {
+                Text(content.task, style = MaterialTheme.typography.bodyLarge, color = BubbleColor.mineText)
+            }
+        } else {
             Text(content.task, style = MaterialTheme.typography.bodyLarge, color = BubbleColor.mineText)
         }
         content.payload?.let { payload ->
@@ -127,10 +145,25 @@ fun WebhookMessageBody(content: WebhookMessageContent) {
                 )
             }
             if (expanded) {
-                SelectionContainer {
+                val payloadModifier = Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())
+                val payloadStyle = MaterialTheme.typography.bodySmall
+                if (selectable) {
+                    SelectionContainer {
+                        Text(
+                            payload,
+                            style = payloadStyle,
+                            fontFamily = FontFamily.Monospace,
+                            color = BubbleColor.mineText,
+                            modifier = payloadModifier,
+                        )
+                    }
+                } else {
                     Text(
-                        payload, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = BubbleColor.mineText,
-                        modifier = Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
+                        payload,
+                        style = payloadStyle,
+                        fontFamily = FontFamily.Monospace,
+                        color = BubbleColor.mineText,
+                        modifier = payloadModifier,
                     )
                 }
             }

@@ -139,6 +139,7 @@ import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.ModelSelection
 import com.openmausbot.companion.core.PendingMessageAttachment
 import com.openmausbot.companion.core.QueuedSend
+import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
 import com.openmausbot.companion.core.forTask
@@ -320,6 +321,9 @@ private fun LoadedChat(
     var showingProfile by rememberSaveable { mutableStateOf(false) }
     var pickingModelSheet by remember(threadId) { mutableStateOf(false) }
     var showingPlus by remember(threadId) { mutableStateOf(false) }
+    // Inline selection and the reply chip belong to this thread only.
+    var selectingMessageId by remember(threadId) { mutableStateOf<String?>(null) }
+    var replyTarget by remember(threadId) { mutableStateOf<ReplyTarget?>(null) }
     // The bot on the line. Not saveable: a call does not survive a rotation's
     // teardown of the audio session any better than a phone call would.
     val callController = LocalCallController.current
@@ -848,23 +852,37 @@ private fun LoadedChat(
      * `/dif` you had half-typed is what you were asking for, and leaving it
      * behind would send it again on the next tap of the send button.
      */
+    fun beginReply(message: Message) {
+        val text = MessageActions.copyableText(message) ?: return
+        replyTarget = ReplyTarget(message.id, ReplyQuote.snippet(text))
+    }
+
     fun submit(explicitText: String? = null) {
         // Cancels an in-flight permission prompt before it can open the
         // microphone after the message has already been sent.
         dictation.stop()
-        val text = (explicitText ?: draft).trim()
+        val typed = (explicitText ?: draft).trim()
+        val snippet = replyTarget?.snippet.orEmpty()
+        val quotedTarget = replyTarget
+        // An attachment-only send stays a file send: an empty body is not quoted.
+        fun outgoingText(body: String): String =
+            if (body.isEmpty()) body else ReplyQuote.outgoing(snippet, body)
+        fun clearReplyIfSame() {
+            if (replyTarget == quotedTarget) replyTarget = null
+        }
         // With attachments waiting, the message is the attachments plus
         // whatever was typed; the draft is cleared only once they are sent.
         if (attachments.isNotEmpty()) {
             if (preparingAttachments || sendingMessage) return
             val outgoing = attachments.toList()
             val draftAtSend = draft
+            val payload = outgoingText(typed)
             sendingMessage = true
             attachmentError = null
             showingPlus = false
             scope.launch {
                 val sent = try {
-                    session.send(text, outgoing, chat)
+                    session.send(payload, outgoing, chat)
                 } finally {
                     sendingMessage = false
                 }
@@ -873,6 +891,7 @@ private fun LoadedChat(
                     session.actionError = null
                     return@launch
                 }
+                clearReplyIfSame()
                 // Compare with what was in the field at tap time, so a newer
                 // edit made while uploading survives the clear.
                 if (composer.text == draftAtSend) {
@@ -884,7 +903,8 @@ private fun LoadedChat(
             }
             return
         }
-        if (text.isEmpty() || sendingMessage) return
+        if (typed.isEmpty() || sendingMessage) return
+        val payload = outgoingText(typed)
         autoFollow = true
         scrollToBottomTrigger++
         composer.onSend()
@@ -901,7 +921,14 @@ private fun LoadedChat(
         sendingMessage = true
         scope.launch {
             try {
-                session.send(text, chat)
+                // Plain send reports failure only through actionError. A missing
+                // client returns without one, so a non-Live session also keeps
+                // the reply chip.
+                val errorBefore = session.actionError
+                session.send(payload, chat)
+                val failed = session.actionError != errorBefore ||
+                    session.status.value !is Session.Status.Live
+                if (!failed) clearReplyIfSame()
             } finally {
                 sendingMessage = false
             }
@@ -949,23 +976,26 @@ private fun LoadedChat(
         hudOpen = false
     }
 
-    // Keep per-thread drafts intact across roster navigation and thread switches.
-    fun leaveToRoster() {
-        onBack()
+    // Selection closes before the thread does. Drafts stay put either way.
+    fun goBack() {
+        if (selectingMessageId != null) {
+            selectingMessageId = null
+            return
+        }
+        if (roomChat != null && !roomFeedOpen && roomSummaries != null) {
+            roomFeedOpen = true
+        } else {
+            onBack()
+        }
     }
 
     BackHandler(enabled = tabOverviewOpen) { tabOverviewOpen = false }
     BackHandler(enabled = !tabOverviewOpen && showingPlus) { showingPlus = false }
     // Back dismisses an open panel before it leaves the screen — the platform's
     // own gesture, applied to the HUD the way it already was to the + sheet.
+    // Text selection is next, inside [goBack], still ahead of leaving the chat.
     BackHandler(enabled = !tabOverviewOpen && !showingPlus && hudOpen) { closeHud() }
-    BackHandler(enabled = !tabOverviewOpen && !showingPlus && !hudOpen) {
-        if (roomChat != null && !roomFeedOpen && roomSummaries != null) {
-            roomFeedOpen = true
-        } else {
-            leaveToRoster()
-        }
-    }
+    BackHandler(enabled = !tabOverviewOpen && !showingPlus && !hudOpen) { goBack() }
 
     val botTabs: List<BotTask> = remember(bot, threadId) {
         if (bot == null) emptyList()
@@ -1152,6 +1182,10 @@ private fun LoadedChat(
                                         openLink = ::openLink,
                                         openAttachment = ::openAttachment,
                                         openThread = ::openThread,
+                                        selectingMessageId = selectingMessageId,
+                                        onStartSelecting = { selectingMessageId = it },
+                                        onEndSelecting = { selectingMessageId = null },
+                                        onReply = ::beginReply,
                                     )
                                 }
                                 is TranscriptRow.ActivityRun -> ActivityRunChip(message.items, ::openThread)
@@ -1171,6 +1205,10 @@ private fun LoadedChat(
                                     openLink = ::openLink,
                                     openAttachment = ::openAttachment,
                                     openThread = ::openThread,
+                                    selectingMessageId = selectingMessageId,
+                                    onStartSelecting = { selectingMessageId = it },
+                                    onEndSelecting = { selectingMessageId = null },
+                                    onReply = ::beginReply,
                                 )
                             }
                         }
@@ -1207,13 +1245,7 @@ private fun LoadedChat(
                     unreadElsewhere = remember(state, chat) {
                         (state.unreadCount - if (chat.unread) 1 else 0).coerceAtLeast(0)
                     },
-                    onBack = {
-                        if (roomChat != null && !roomFeedOpen && roomSummaries != null) {
-                            roomFeedOpen = true
-                        } else {
-                            leaveToRoster()
-                        }
-                    },
+                    onBack = { goBack() },
                     onOpenModelPicker = {
                         if (bot != null) {
                             dictation.stop()
@@ -1371,6 +1403,8 @@ private fun LoadedChat(
                 // A chip is the whole message, sent on the tap.
                 onSelectChip = { submit(it.prompt) },
                 shiftEnterOnly = sendOnlyWithShiftEnter,
+                replyTarget = replyTarget,
+                onDismissReply = { replyTarget = null },
             )
             }
         }
@@ -2125,6 +2159,45 @@ private val PLUS_SHEET_RADIUS = 28.dp
 /** The + becomes an ×. */
 private const val PLUS_TURN_DEGREES = 45f
 
+/** The reply the next send will quote, sitting directly above the field. */
+@Composable
+private fun ReplyTargetChip(target: ReplyTarget, onDismiss: () -> Unit) {
+    val isJa = LocalAppStrings.current.isJa
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = if (isJa) "返信" else "Reply",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = target.snippet,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = if (isJa) "返信をやめる" else "Cancel reply",
+            tint = secondaryTint,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onDismiss)
+                .padding(8.dp)
+                .size(18.dp),
+        )
+    }
+}
+
 /** A quiet progress line above the field — `ProgressView` plus a caption on iOS. */
 @Composable
 private fun ComposerStatusLine(text: String) {
@@ -2209,6 +2282,8 @@ private fun Composer(
     /** Stop the running turn. Null where no turn can be stopped: the round
      * action then keeps the send rules instead of becoming an interrupt. */
     onInterrupt: (() -> Unit)? = null,
+    replyTarget: ReplyTarget? = null,
+    onDismissReply: () -> Unit = {},
 ) {
     val draft = draftValue.text
     // Sendable input takes precedence over busy (steering or queuing on the
@@ -2316,6 +2391,9 @@ private fun Composer(
             ComposerAccessory.CHIPS -> PredictiveChipsRow(chips = chips, onSelect = onSelectChip)
 
             ComposerAccessory.NONE -> Unit
+        }
+        replyTarget?.let { target ->
+            ReplyTargetChip(target = target, onDismiss = onDismissReply)
         }
         // The reference's composer: one pill with everything inside it — a round
         // + on the raised grey, the field, the mic, and one white round action

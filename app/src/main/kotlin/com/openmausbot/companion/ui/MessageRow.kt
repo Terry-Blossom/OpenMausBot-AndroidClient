@@ -3,12 +3,15 @@ package com.openmausbot.companion.ui
 import android.content.ClipData
 import kotlinx.coroutines.delay
 import android.util.Base64
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,9 +60,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -80,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -116,6 +122,7 @@ import com.openmausbot.companion.core.voiceNotes
 import com.openmausbot.companion.core.webhookContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -123,6 +130,59 @@ import kotlinx.coroutines.withContext
 
 /** What the clipboard shows this came from. */
 private const val MESSAGE_CLIP_LABEL = "OpenMausMobile message"
+
+/** Either horizontal direction, past this distance, sets the reply target. */
+private val REPLY_SWIPE_THRESHOLD = 72.dp
+
+/** Other bubbles while one message is the selection target. */
+private const val DIMMED_MESSAGE_ALPHA = 0.38f
+
+/**
+ * Horizontal drag that springs back. It never removes the row: releasing past
+ * [REPLY_SWIPE_THRESHOLD] in either direction only calls [onTriggered].
+ * Disabled while text selection owns the row, so the two gestures do not share a drag.
+ */
+@Composable
+private fun Modifier.replySwipe(enabled: Boolean, onTriggered: () -> Unit): Modifier {
+    // Pixel offset is applied on the drag event itself. A later spring only
+    // returns it to zero, so the threshold sees the finger, not a queued snap.
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val trigger = rememberUpdatedState(onTriggered)
+    val scope = rememberCoroutineScope()
+    fun settleBack() {
+        settleJob?.cancel()
+        val from = offsetX
+        settleJob = scope.launch {
+            Animatable(from).animateTo(0f, spring()) { offsetX = value }
+        }
+    }
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            settleJob?.cancel()
+            offsetX = 0f
+        }
+    }
+    return this
+        .graphicsLayer { translationX = if (enabled) offsetX else 0f }
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            val threshold = REPLY_SWIPE_THRESHOLD.toPx()
+            detectHorizontalDragGestures(
+                onDragStart = { settleJob?.cancel() },
+                onDragEnd = {
+                    val triggered = kotlin.math.abs(offsetX) >= threshold
+                    settleBack()
+                    if (triggered) trigger.value()
+                },
+                onDragCancel = { settleBack() },
+                onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    offsetX += dragAmount
+                },
+            )
+        }
+}
 
 /**
  * One row of the transcript — the port of `MessageRow` in `ios/App/ChatView.swift`.
@@ -143,6 +203,12 @@ fun MessageRow(
     openAttachment: ((DisplayedMessageAttachment, Message, DownloadedFile?) -> Unit)? = null,
     /** Where an "Opened thread" chip goes; null leaves the chip a receipt. */
     openThread: ((ThreadRef) -> Unit)? = null,
+    /** The one message whose body can be selected. Null means none. */
+    selectingMessageId: String? = null,
+    onStartSelecting: (String) -> Unit = {},
+    onEndSelecting: () -> Unit = {},
+    /** Long-press Reply and a horizontal swipe both call this. */
+    onReply: (Message) -> Unit = {},
 ) {
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
@@ -152,7 +218,13 @@ fun MessageRow(
     var menuOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var editText by remember { mutableStateOf("") }
-    var selectingText by remember { mutableStateOf<String?>(null) }
+    val selectingThis = selectingMessageId == message.id
+    val dimmed = selectingMessageId != null && !selectingThis
+    val menuInteraction = remember { MutableInteractionSource() }
+    val dimInteraction = remember { MutableInteractionSource() }
+    // No swipe while a selection owns the gestures, or while a dialog is up.
+    val canSwipe = selectingMessageId == null && !menuOpen && !editing &&
+        MessageActions.copyableText(message) != null
 
     val bot = (chat as? Chat.BotChat)?.bot
     val versions = remember(state, message.id) { state.versions(message, chat.threadId) }
@@ -163,20 +235,27 @@ fun MessageRow(
     val isPendingEdit = editPending?.placeholderId == message.id
     val mine = message.role == Message.Role.USER
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            // Long-press is the context menu; a plain tap must stay inert, so no
-            // ripple is drawn for it.
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onLongClick = { menuOpen = true },
-                onClick = {},
-            ),
-    ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (dimmed) DIMMED_MESSAGE_ALPHA else 1f)
+                .then(
+                    // Long-press is the context menu. While this message is the
+                    // selection target the press belongs to the text handles,
+                    // and a dimmed row is only a way out of that mode.
+                    if (!selectingThis && !dimmed) {
+                        Modifier.combinedClickable(
+                            interactionSource = menuInteraction,
+                            indication = null,
+                            onLongClick = { menuOpen = true },
+                            onClick = {},
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .replySwipe(enabled = canSwipe) { onReply(message) },
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -219,7 +298,13 @@ fun MessageRow(
                 openLink = openLink,
                 openAttachment = openAttachment,
                 openThread = openThread,
+                textSelectable = selectingThis,
             )
+            if (selectingThis) {
+                TextButton(onClick = onEndSelecting) {
+                    Text(if (LocalAppStrings.current.isJa) "完了" else "Done")
+                }
+            }
 
             message.comm?.let {
                 Text(
@@ -301,6 +386,22 @@ fun MessageRow(
                     )
                 }
             }
+        }
+
+        if (dimmed) {
+            val isJa = LocalAppStrings.current.isJa
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(
+                        interactionSource = dimInteraction,
+                        indication = null,
+                        onClick = onEndSelecting,
+                    )
+                    .semantics {
+                        contentDescription = if (isJa) "選択を終了" else "End selection"
+                    },
+            )
         }
 
         if (menuOpen) {
@@ -409,6 +510,23 @@ fun MessageRow(
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     if (copyableText != null) {
                                         MessageOverlayActionRow(
+                                            label = if (isJa) "返信" else "Reply",
+                                            leadingIcon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_reply),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                onReply(message)
+                                            },
+                                        )
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        )
+                                        MessageOverlayActionRow(
                                             label = if (isJa) "コピー" else "Copy",
                                             leadingIcon = {
                                                 Icon(
@@ -440,7 +558,7 @@ fun MessageRow(
                                             },
                                             onClick = {
                                                 menuOpen = false
-                                                selectingText = copyableText
+                                                onStartSelecting(message.id)
                                             },
                                         )
                                     }
@@ -512,60 +630,12 @@ fun MessageRow(
             },
         )
     }
-
-    selectingText?.let { text ->
-        SelectableTextDialog(text = text, onDismiss = { selectingText = null })
-    }
 }
 
-/**
- * Raw message text in a separate surface where Android can own the long-press
- * selection gesture. The bubble's long press is intentionally reserved for
- * reactions and message actions.
- */
+/** Body text is selectable only while this message is the selection target. */
 @Composable
-private fun SelectableTextDialog(text: String, onDismiss: () -> Unit) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    var copied by remember(text) { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (LocalAppStrings.current.isJa) "テキストを選択" else "Select text") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SelectionContainer {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState()),
-                    )
-                }
-                Text(
-                    "Touch and hold the text to select part of it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryTint,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    scope.launch {
-                        // "Copied" after the clipboard has it, not before: the
-                        // label is a report, and `setClipEntry` suspends.
-                        clipboard.setClipEntry(
-                            ClipEntry(ClipData.newPlainText(MESSAGE_CLIP_LABEL, text)),
-                        )
-                        copied = true
-                    }
-                },
-            ) { Text(if (copied) "Copied" else "Copy all") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (LocalAppStrings.current.isJa) "完了" else "Done") } },
-    )
+private fun SelectableBody(enabled: Boolean, content: @Composable () -> Unit) {
+    if (enabled) SelectionContainer { content() } else content()
 }
 
 @Composable
@@ -602,15 +672,32 @@ private fun MessageContent(
     openLink: ((String, Message) -> Unit)?,
     openAttachment: ((DisplayedMessageAttachment, Message, DownloadedFile?) -> Unit)?,
     openThread: ((ThreadRef) -> Unit)?,
+    /** True only for the message whose body may be selected in place. */
+    textSelectable: Boolean = false,
 ) {
+    // Bubbles and approval cards draw their own primary frame. Everything else
+    // gets one here so the selection target is still obvious.
+    val selfFramed = when (message.kind) {
+        Message.Kind.TEXT, Message.Kind.UNKNOWN -> true
+        Message.Kind.WIDGET -> message.widget == null
+        Message.Kind.OPTIONS -> !QuestionCardRules.drawsQuestionCard(message)
+        else -> false
+    }
+    Box(
+        modifier = if (textSelectable && !selfFramed) {
+            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
+        } else {
+            Modifier
+        },
+    ) {
     when (message.kind) {
-        Message.Kind.TEXT -> TextBubble(chat.threadId, message, endsRun, openLink, openAttachment)
+        Message.Kind.TEXT -> TextBubble(chat.threadId, message, endsRun, openLink, openAttachment, textSelectable)
         // A structured ask draws its own card: its answers are the model's
         // questions, not an allow/deny a tap could stand for.
         Message.Kind.OPTIONS -> if (QuestionCardRules.drawsQuestionCard(message)) {
             QuestionCardView(chat, message, haptics)
         } else {
-            CardView(chat, message, haptics)
+            CardView(chat, message, haptics, textSelectable)
         }
         Message.Kind.ACTIVITY -> {
             ActivityChip(message.tool, message.threadRef, openThread)
@@ -626,6 +713,7 @@ private fun MessageContent(
         Message.Kind.COMPACTION -> ReceiptChip(
             label = message.compaction?.chipText ?: message.text.orEmpty(),
             detail = message.compaction?.summary ?: message.text.orEmpty(),
+            textSelectable = textSelectable,
         )
         Message.Kind.SCREEN -> ScreenShot(chat.threadId, message)
         // A server-authored interactive widget draws its own card. Taps that
@@ -652,7 +740,7 @@ private fun MessageContent(
                     },
                 )
             } else if (!message.text.isNullOrEmpty()) {
-                TextBubble(chat.threadId, message, endsRun, openLink, openAttachment)
+                TextBubble(chat.threadId, message, endsRun, openLink, openAttachment, textSelectable)
             }
         }
         // Turn-audit chip (tool list + reply preview). Desktop shows it only
@@ -664,8 +752,9 @@ private fun MessageContent(
         // show, show nothing — a placeholder saying "unsupported" is a worse gap
         // than the gap.
         Message.Kind.UNKNOWN -> if (!message.text.isNullOrEmpty()) {
-            TextBubble(chat.threadId, message, endsRun, openLink, openAttachment)
+            TextBubble(chat.threadId, message, endsRun, openLink, openAttachment, textSelectable)
         }
+    }
     }
 }
 
@@ -676,6 +765,7 @@ private fun TextBubble(
     endsRun: Boolean,
     openLink: ((String, Message) -> Unit)?,
     openAttachment: ((DisplayedMessageAttachment, Message, DownloadedFile?) -> Unit)?,
+    textSelectable: Boolean,
 ) {
     val mine = message.role == Message.Role.USER
     val isJa = LocalAppStrings.current.isJa
@@ -708,6 +798,14 @@ private fun TextBubble(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .widthIn(max = 560.dp)
+                // The frame sits outside the fill so it traces the bubble, not the padding.
+                .then(
+                    if (textSelectable) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MessageShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 // Room for the tail below, so the next row does not sit on it.
                 .then(
                     if (bubble) {
@@ -736,9 +834,9 @@ private fun TextBubble(
             // Bots get markdown, you do not — the same split the desktop makes.
             // Markdown you did not intend is worse than markdown you did: a
             // message about `**` should show the asterisks.
-            // Settled text is selectable, so a command, a URL or a paragraph can
-            // be copied — as it can on iOS. The live bubble below is deliberately
-            // left out: selecting text that is still growing fights the reader.
+            // The body is selectable only while this message is the selection
+            // target. The live bubble below is deliberately left out: selecting
+            // text that is still growing fights the reader.
             if (mine && message.steered == true) {
                 Text(
                     text = if (isJa) "追加送信" else "Sent mid-turn",
@@ -759,7 +857,7 @@ private fun TextBubble(
                 is TranscriptCard.Diff -> DiffCard(card, isJa = isJa)
                 is TranscriptCard.Table -> DataTableCard(card, isJa = isJa)
                 null -> if (webhook != null) {
-                    WebhookMessageBody(webhook)
+                    WebhookMessageBody(webhook, selectable = textSelectable)
                 } else if (mine) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         attached.attachments.forEach { attachment ->
@@ -772,7 +870,7 @@ private fun TextBubble(
                         }
                         if (attached.text.isNotEmpty()) {
                             val chatFontSize = LocalChatFontSize.current
-                            SelectionContainer {
+                            SelectableBody(textSelectable) {
                                 Text(
                                     text = attached.text,
                                     style = MaterialTheme.typography.bodyLarge.copy(
@@ -786,7 +884,7 @@ private fun TextBubble(
                         }
                     }
                 } else {
-                    SelectionContainer {
+                    SelectableBody(textSelectable) {
                         MarkdownText(
                             source = message.text.orEmpty(),
                             openLink = openLink?.let { open -> { url -> open(url, message) } },
@@ -1223,7 +1321,7 @@ private fun ActivityChip(
  * `ReceiptChip` in `ios/App/ChatView.swift`.
  */
 @Composable
-private fun ReceiptChip(label: String, detail: String) {
+private fun ReceiptChip(label: String, detail: String, textSelectable: Boolean = false) {
     if (label.isEmpty()) return
     var expanded by remember(label) { mutableStateOf(false) }
     val haptics = rememberHaptics()
@@ -1231,11 +1329,18 @@ private fun ReceiptChip(label: String, detail: String) {
         modifier = Modifier
             .padding(start = 4.dp)
             .heightIn(min = MIN_TOUCH_TARGET)
-            .clickable(role = Role.Button) {
-                haptics.play(TactileAction.TOGGLE_ACTIVITY_RUN)
-                expanded = !expanded
-            }
-            .semantics(mergeDescendants = true) { contentDescription = label },
+            .then(
+                // Selection handles need the press. Expanding stays for the normal chip.
+                if (textSelectable) {
+                    Modifier
+                } else {
+                    Modifier.clickable(role = Role.Button) {
+                        haptics.play(TactileAction.TOGGLE_ACTIVITY_RUN)
+                        expanded = !expanded
+                    }
+                },
+            )
+            .semantics(mergeDescendants = !textSelectable) { contentDescription = label },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
@@ -1247,10 +1352,14 @@ private fun ReceiptChip(label: String, detail: String) {
                     .size(ACTIVITY_DOT)
                     .background(secondaryTint, CircleShape),
             )
-            Text(text = label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, color = secondaryTint)
+            SelectableBody(textSelectable) {
+                Text(text = label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, color = secondaryTint)
+            }
         }
-        if (expanded && detail.isNotEmpty() && detail != label) {
-            Text(text = detail, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+        if ((expanded || textSelectable) && detail.isNotEmpty() && detail != label) {
+            SelectableBody(textSelectable) {
+                Text(text = detail, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+            }
         }
     }
 }
@@ -1329,7 +1438,7 @@ private val ACTIVITY_DOT = 7.dp
  * companion exists for — a bot stopped, and only a person can let it continue.
  */
 @Composable
-private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
+private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelectable: Boolean = false) {
     val card = message.card ?: return
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
@@ -1341,9 +1450,9 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
             .fillMaxWidth()
             .background(secondaryTint.copy(alpha = 0.13f), RoundedCornerShape(22.dp))
             .then(
-                if (card.isPending) {
+                if (textSelectable || card.isPending) {
                     Modifier.border(
-                        1.5.dp,
+                        if (textSelectable) 2.dp else 1.5.dp,
                         MaterialTheme.colorScheme.primary,
                         RoundedCornerShape(22.dp),
                     )
@@ -1362,8 +1471,9 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
             ),
             color = if (isStopped) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f) else Color.Unspecified,
         )
-        // The detail of what is being approved is the thing worth copying.
-        SelectionContainer {
+        // The detail of what is being approved is the thing worth copying,
+        // once this card is the selection target.
+        SelectableBody(textSelectable) {
             Text(card.subtitle, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
         }
 
@@ -1388,14 +1498,14 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
                             color = secondaryTint,
                         )
                     }
-                    SelectionContainer {
+                    SelectableBody(textSelectable) {
                         Text(
                             "Source: ${skill.source ?: "Unknown"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = secondaryTint,
                         )
                     }
-                    SelectionContainer {
+                    SelectableBody(textSelectable) {
                         Text(
                             skill.preview.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
