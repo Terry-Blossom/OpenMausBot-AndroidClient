@@ -77,6 +77,25 @@ class ComputerPolicyTest {
             ComputerPolicy.waitingHeadline(bot(id = "b", busy = true)),
         )
     }
+
+    @Test
+    fun `idle bot never shows loading spinner even if timedOut is false`() {
+        val idleBot = bot(id = "b", busy = false)
+        assertEquals(ComputerPolicy.WaitingState.IDLE, ComputerPolicy.waitingState(idleBot, timedOut = false))
+        assertEquals(ComputerPolicy.WaitingState.IDLE, ComputerPolicy.waitingState(idleBot, timedOut = true))
+        assertFalse(ComputerPolicy.showsLoadingSpinner(idleBot, timedOut = false))
+        assertFalse(ComputerPolicy.showsLoadingSpinner(bot(id = "b", busy = null), timedOut = false))
+    }
+
+    @Test
+    fun `busy bot shows loading spinner until timeout then switches to timed out`() {
+        val busyBot = bot(id = "b", busy = true)
+        assertEquals(ComputerPolicy.WaitingState.LOADING, ComputerPolicy.waitingState(busyBot, timedOut = false))
+        assertTrue(ComputerPolicy.showsLoadingSpinner(busyBot, timedOut = false))
+
+        assertEquals(ComputerPolicy.WaitingState.TIMED_OUT, ComputerPolicy.waitingState(busyBot, timedOut = true))
+        assertFalse(ComputerPolicy.showsLoadingSpinner(busyBot, timedOut = true))
+    }
 }
 
 /**

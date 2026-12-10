@@ -43,6 +43,19 @@ object ComputerPolicy {
 
     /** An idle bot is not being screenshotted at all, so say so. */
     fun explainsIdle(bot: Bot): Boolean = bot.busy != true
+
+    const val FRAME_WAIT_TIMEOUT_MS: Long = 9_000L
+
+    enum class WaitingState { IDLE, LOADING, TIMED_OUT }
+
+    fun waitingState(bot: Bot, timedOut: Boolean): WaitingState = when {
+        bot.busy != true -> WaitingState.IDLE
+        timedOut -> WaitingState.TIMED_OUT
+        else -> WaitingState.LOADING
+    }
+
+    fun showsLoadingSpinner(bot: Bot, timedOut: Boolean): Boolean =
+        waitingState(bot, timedOut) == WaitingState.LOADING
 }
 
 /**

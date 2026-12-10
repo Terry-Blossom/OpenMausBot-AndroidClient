@@ -50,6 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -57,18 +58,21 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +87,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -109,6 +114,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -119,6 +125,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.AttachmentPolicy
+import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
@@ -126,8 +133,10 @@ import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.Dictation
 import com.openmausbot.companion.core.DisplayedMessageAttachment
 import com.openmausbot.companion.core.DownloadedFile
+import com.openmausbot.companion.core.Instance
 import com.openmausbot.companion.core.LocalMessageLink
 import com.openmausbot.companion.core.Message
+import com.openmausbot.companion.core.ModelSelection
 import com.openmausbot.companion.core.PendingMessageAttachment
 import com.openmausbot.companion.core.QueuedSend
 import com.openmausbot.companion.core.ThreadRef
@@ -307,6 +316,7 @@ private fun LoadedChat(
     // Saveable: the profile form is a form, and a rotation must not throw away
     // what was typed into it — the sheet has to come back for that to matter.
     var showingProfile by rememberSaveable { mutableStateOf(false) }
+    var pickingModelSheet by remember(threadId) { mutableStateOf(false) }
     var showingPlus by remember(threadId) { mutableStateOf(false) }
     // The bot on the line. Not saveable: a call does not survive a rotation's
     // teardown of the audio session any better than a phone call would.
@@ -727,7 +737,7 @@ private fun LoadedChat(
         if (!settled) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { (index, _) ->
-                if (hasMore && settled && index <= 3) triggerLoadOlder()
+                if (hasMore && settled && index <= 8) triggerLoadOlder()
             }
     }
     // Follow the live row: its arrival, its change of kind, and the text inside
@@ -1210,18 +1220,12 @@ private fun LoadedChat(
                             leaveToRoster()
                         }
                     },
-                    onOpenThreads = {
-                        dictation.stop()
-                        focusManager.clearFocus()
-                        showingTasks = true
-                    },
-                    onWatchComputer = {
-                        dictation.stop()
-                        if (bot != null) onOpenComputer(bot.id)
-                    },
-                    onCall = {
-                        focusManager.clearFocus()
-                        bot?.let { callController?.start(it) }
+                    onOpenModelPicker = {
+                        if (bot != null) {
+                            dictation.stop()
+                            focusManager.clearFocus()
+                            pickingModelSheet = true
+                        }
                     },
                     // A bot's face and its name pill are both the door to its
                     // profile; a room has no profile, so its pill opens the same
@@ -1447,6 +1451,13 @@ private fun LoadedChat(
         )
     }
 
+    if (pickingModelSheet && bot != null) {
+        ChatModelPickerSheet(
+            bot = bot,
+            onDismiss = { pickingModelSheet = false },
+        )
+    }
+
     filePreview?.let { item ->
         FilePreviewSheet(
             item = item,
@@ -1544,10 +1555,9 @@ private val TAB_HEADER_CLEARANCE = 110.dp
 private val HEADER_FADE = 126.dp
 
 /**
- * The reference's floating header: a round back button, a pill with the bot's
- * face, name and thread, and a round ⋯ with the rest — profile, threads, a call,
- * the bot's computer. All opaque, hairlined, over a fade of the page; nothing
- * blurs and nothing casts a shadow.
+ * Floating header: a round back button, a pill with the bot's face, name and
+ * thread, and a PC-style model selector pill on the right. All opaque, hairlined,
+ * over a fade of the page; nothing blurs and nothing casts a shadow.
  */
 @Composable
 private fun ChatHeader(
@@ -1555,29 +1565,12 @@ private fun ChatHeader(
     face: MausState,
     unreadElsewhere: Int,
     onBack: () -> Unit,
-    onWatchComputer: () -> Unit,
-    onCall: () -> Unit,
+    onOpenModelPicker: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenThreads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val page = MaterialTheme.colorScheme.background
-    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
-        com.openmausbot.companion.storage.AppLanguage.JA
-    val strings = LocalAppStrings.current
-    var menuOpen by remember { mutableStateOf(false) }
-    val isBot = chat is Chat.BotChat
-    val displayChatName = chat.displayName(isJa)
-    val menu = buildList {
-        if (isBot) add(MenuItem(if (isJa) "プロフィールを見る" else "View profile", Icons.Filled.Person, onClick = onOpenProfile))
-        else add(MenuItem(if (isJa) "チャット設定" else "Chat options", Icons.Filled.MoreVert, onClick = onOpenProfile))
-        if (chat.supportsTasks) add(MenuItem(strings.threadsLabel, Icons.AutoMirrored.Filled.List, onClick = onOpenThreads))
-        // The computer is a bot idea; a room has none (§12). So is a call.
-        if (isBot) {
-            add(MenuItem(if (isJa) "$displayChatName に電話" else "Call $displayChatName", Icons.Filled.Call, onClick = onCall))
-            add(MenuItem(if (isJa) "コンピューターを見る" else "Watch computer", ImageVector.vectorResource(R.drawable.ic_display), onClick = onWatchComputer))
-        }
-    }
+    val bot = (chat as? Chat.BotChat)?.bot
     Box(modifier = modifier.fillMaxWidth()) {
         Spacer(
             modifier = Modifier
@@ -1593,33 +1586,273 @@ private fun ChatHeader(
                 .padding(start = 10.dp, end = 10.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!isLandscape && !menuOpen) {
+            if (!isLandscape) {
                 BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
                 Spacer(Modifier.width(4.dp))
             }
             Box(modifier = Modifier.weight(1f)) {
                 NamePill(chat = chat, face = face, onOpen = onOpenProfile)
             }
-            if (isBot) {
+            if (bot != null) {
                 Spacer(Modifier.width(4.dp))
-                ChromeButton(
-                    icon = Icons.Filled.Call,
-                    contentDescription = if (isJa) "$displayChatName に電話" else "Call $displayChatName",
-                    onClick = onCall,
-                    size = CHROME_BUTTON,
-                    glyph = 20.dp,
+                ModelPickerPill(bot = bot, onClick = onOpenModelPicker)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
+    val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    val modelName = bot.modelSelection.model.ifBlank {
+        if (isJa) "モデル" else "Model"
+    }
+    Row(
+        modifier = Modifier
+            .height(CHROME_BUTTON)
+            .chromeCapsule()
+            .pressable(
+                onClick = onClick,
+                onClickLabel = if (isJa) "モデルを選択" else "Select model",
+            )
+            .padding(start = 8.dp, end = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ProviderBadge(
+            provider = "${bot.modelSelection.instanceId} ${bot.modelSelection.model}",
+            size = 16.dp,
+        )
+        Text(
+            text = modelName,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 104.dp),
+        )
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = secondaryTint,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatModelPickerSheet(
+    bot: Bot,
+    onDismiss: () -> Unit,
+) {
+    val environment = LocalCompanion.current
+    val session = environment.session
+    val state by session.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val isJa = environment.chatPreferences.language.collectAsState().value ==
+        com.openmausbot.companion.storage.AppLanguage.JA
+    val strings = LocalAppStrings.current
+
+    val liveBot = state.bot(bot.id)?.forTask(bot.threadId) ?: bot
+    val savedSelection = liveBot.modelSelection
+    var instances by remember { mutableStateOf<List<Instance>>(emptyList()) }
+    var modelsLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(bot.id, bot.threadId) {
+        instances = session.modelInstances()
+        modelsLoaded = true
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ProviderBadge(
+                    provider = "${savedSelection.instanceId} ${savedSelection.model}",
+                    size = 20.dp,
+                )
+                Text(
+                    text = strings.modelLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
                 )
             }
-            Spacer(Modifier.width(4.dp))
-            Box {
-                ChromeButton(
-                    icon = Icons.Filled.MoreVert,
-                    contentDescription = strings.moreLabel,
-                    onClick = { menuOpen = true },
-                    size = CHROME_BUTTON,
-                    modifier = Modifier.graphicsLayer { rotationZ = 90f },
-                )
-                AnchoredMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, items = menu, alignEnd = true)
+
+            if (!modelsLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
+            } else {
+                val currentInstance = instances.firstOrNull { it.instanceId == savedSelection.instanceId }
+                val modelNote = ModelRules.note(liveBot.busy, currentInstance)
+                modelNote?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = secondaryTint,
+                    )
+                }
+
+                val effortLevels = ModelRules.effortLevels(currentInstance)
+                if (effortLevels.isNotEmpty()) {
+                    val effortOptions = buildList<Pair<String?, String>> {
+                        effortLevels.forEach { level ->
+                            val label = if (isJa) when (level) {
+                                "low" -> "低"
+                                "medium" -> "中"
+                                "high" -> "高"
+                                else -> ModelRules.effortLabel(level)
+                            } else {
+                                ModelRules.effortLabel(level)
+                            }
+                            add(level to label)
+                        }
+                        add(null to if (isJa) "デフォルト" else ModelRules.DEFAULT_EFFORT_LABEL)
+                    }
+                    Text(
+                        text = strings.reasoningLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = secondaryTint,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        effortOptions.forEach { (value, label) ->
+                            val selected = savedSelection.effort?.takeIf { it.isNotEmpty() } == value
+                            val nextSelection = savedSelection.copy(effort = value)
+                            val canSend = ModelRules.canApply(
+                                loaded = modelsLoaded,
+                                botBusy = liveBot.busy,
+                                instance = currentInstance,
+                                draft = nextSelection,
+                                saved = savedSelection,
+                            )
+                            val enabled = canSend || selected
+                            Box(
+                                modifier = Modifier
+                                    .alpha(if (enabled) 1f else 0.45f)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                    )
+                                    .clickable(enabled = enabled) {
+                                        if (!canSend) return@clickable
+                                        scope.launch {
+                                            session.updateModel(nextSelection, forBot = liveBot)
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val choices = ModelRules.instanceChoices(instances, savedSelection)
+                if (choices.isEmpty()) {
+                    Text(
+                        text = ModelRules.NONE_AVAILABLE,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = secondaryTint,
+                    )
+                } else {
+                    choices.forEach { inst ->
+                        Text(
+                            text = ModelRules.instanceLabel(inst),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = secondaryTint,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        ModelRules.modelChoices(
+                            inst,
+                            if (inst.instanceId == savedSelection.instanceId) savedSelection.model else "",
+                        ).forEach { choice ->
+                            val isSelected = savedSelection.instanceId == inst.instanceId &&
+                                savedSelection.model == choice.id
+                            val nextEffort = if (inst.instanceId == savedSelection.instanceId) {
+                                savedSelection.effort?.takeIf { it in ModelRules.effortLevels(inst) }
+                            } else {
+                                null
+                            }
+                            val nextSelection = ModelSelection(inst.instanceId, choice.id, nextEffort)
+                            val canSend = ModelRules.canApply(
+                                loaded = modelsLoaded,
+                                botBusy = liveBot.busy,
+                                instance = inst,
+                                draft = nextSelection,
+                                saved = savedSelection,
+                            )
+                            val rowEnabled = canSend || isSelected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .alpha(if (rowEnabled) 1f else 0.45f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.surfaceVariant
+                                        else Color.Transparent,
+                                    )
+                                    .clickable(enabled = rowEnabled) {
+                                        if (!canSend) {
+                                            onDismiss()
+                                            return@clickable
+                                        }
+                                        scope.launch {
+                                            session.updateModel(nextSelection, forBot = liveBot)
+                                            onDismiss()
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ProviderBadge(provider = "${inst.instanceId} ${choice.id}", size = 18.dp)
+                                Text(
+                                    text = choice.label.ifBlank { choice.id },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2346,16 +2579,42 @@ private fun Composer(
                             down = FocusRequester.Cancel
                         }
                         .onPreviewKeyEvent { event ->
+                            val isReturnKey = event.key == Key.Enter || event.key == Key.NumPadEnter
+                            val keyDown = event.type == KeyEventType.KeyDown
+                            val shift = event.isShiftPressed
                             val sends = ComposerReturn.sends(
-                                isReturnKey = event.key == Key.Enter || event.key == Key.NumPadEnter,
-                                keyDown = event.type == KeyEventType.KeyDown,
-                                shift = event.isShiftPressed,
+                                isReturnKey = isReturnKey,
+                                keyDown = keyDown,
+                                shift = shift,
                                 fromSoftwareKeyboard =
                                     event.nativeKeyEvent.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD,
                                 shiftEnterOnly = shiftEnterOnly,
                             )
-                            if (sends) onSend()
-                            sends
+                            if (sends) {
+                                onSend()
+                                return@onPreviewKeyEvent true
+                            }
+                            if (ComposerReturn.insertsNewline(
+                                    isReturnKey = isReturnKey,
+                                    keyDown = keyDown,
+                                    shift = shift,
+                                    shiftEnterOnly = shiftEnterOnly,
+                                )
+                            ) {
+                                val (updatedText, cursor) = ComposerReturn.insertNewline(
+                                    text = draftValue.text,
+                                    selectionStart = draftValue.selection.start,
+                                    selectionEnd = draftValue.selection.end,
+                                )
+                                onDraftValueChange(
+                                    draftValue.copy(
+                                        text = updatedText,
+                                        selection = TextRange(cursor),
+                                    ),
+                                )
+                                return@onPreviewKeyEvent true
+                            }
+                            false
                         },
                 )
             }

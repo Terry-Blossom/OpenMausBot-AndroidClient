@@ -233,12 +233,24 @@ data class CompanionState(
             .reconcileAllQueued()
     }
 
-    fun prepend(page: ThreadPage, threadId: String): CompanionState {
+    fun prepend(page: ThreadPage, threadId: String): CompanionState =
+        prependPages(listOf(page), threadId)
+
+    fun prependPages(pages: List<ThreadPage>, threadId: String): CompanionState {
+        if (pages.isEmpty()) return this
         val existing = messages[threadId].orEmpty()
         val known = existing.mapTo(mutableSetOf(), Message::id)
+        val prepended = ArrayList<Message>()
+        for (page in pages.asReversed()) {
+            for (message in page.messages) {
+                if (known.add(message.id)) {
+                    prepended += message
+                }
+            }
+        }
         return copy(
-            messages = messages + (threadId to (page.messages.filterNot { it.id in known } + existing)),
-            hasMore = hasMore + (threadId to (page.hasMore ?: false)),
+            messages = messages + (threadId to (prepended + existing)),
+            hasMore = hasMore + (threadId to (pages.last().hasMore ?: false)),
         )
     }
 

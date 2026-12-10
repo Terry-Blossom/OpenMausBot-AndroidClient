@@ -1683,21 +1683,21 @@ class Session(
         val activeClient = client ?: return Result.failure(APIError.Transport("This computer is offline."))
         var addedCount = 0
         var pagesFetched = 0
+        val fetchedPages = mutableListOf<ThreadPage>()
         return try {
-            while (pagesFetched < maxPages) {
-                val current = _state.value
-                // Prefer the oldest message on the active visible branch; fall back to the
-                // raw transcript, skipping client-local optimistic placeholder IDs.
-                val visible = current.visibleTranscript(threadId)
-                val raw = current.transcript(threadId)
-                val oldest = (visible.firstOrNull { !it.id.startsWith("local-") }
-                    ?: raw.firstOrNull { !it.id.startsWith("local-") }
-                    ?: raw.firstOrNull()) ?: break
+            val initial = _state.value
+            val initialVisible = initial.visibleTranscript(threadId)
+            val initialRaw = initial.transcript(threadId)
+            var oldestId = (initialVisible.firstOrNull { !it.id.startsWith("local-") }
+                ?: initialRaw.firstOrNull { !it.id.startsWith("local-") }
+                ?: initialRaw.firstOrNull())?.id
+            val knownIds = initialRaw.mapTo(mutableSetOf(), Message::id)
 
-                val knownIds = raw.mapTo(mutableSetOf(), Message::id)
-                val page = activeClient.messages(threadId, before = oldest.id, limit = 50)
+            while (pagesFetched < maxPages && oldestId != null) {
+                val page = activeClient.messages(threadId, before = oldestId, limit = 100)
                 val freshMessages = page.messages.filterNot { it.id in knownIds }
-                _state.update { it.prepend(page, threadId) }
+                freshMessages.forEach { knownIds += it.id }
+                fetchedPages += page
                 pagesFetched++
 
                 addedCount += freshMessages.size
@@ -1706,9 +1706,17 @@ class Session(
                 if (hasVisibleFresh || !stillHasMore || freshMessages.isEmpty()) {
                     break
                 }
+                oldestId = freshMessages.firstOrNull { !it.id.startsWith("local-") }?.id
+                    ?: page.messages.firstOrNull { !it.id.startsWith("local-") }?.id
+            }
+            if (fetchedPages.isNotEmpty()) {
+                _state.update { it.prependPages(fetchedPages, threadId) }
             }
             Result.success(addedCount)
         } catch (error: Throwable) {
+            if (fetchedPages.isNotEmpty()) {
+                _state.update { it.prependPages(fetchedPages, threadId) }
+            }
             if (error is kotlinx.coroutines.CancellationException) throw error
             if (reportError) _actionError.value = error.message
             Result.failure(error)

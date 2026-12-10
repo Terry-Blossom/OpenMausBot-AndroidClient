@@ -1,6 +1,7 @@
 package com.openmausbot.companion.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,9 +40,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openmausbot.companion.R
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -68,11 +74,13 @@ fun ComputerScreen(botId: String, onBack: () -> Unit) {
     // Enter asks the stream for screens, leave asks it to stop and drops the
     // frame. Backgrounding does not pass through here: the stream is torn down
     // whole and resumes with screens still on, which is what iOS does.
-    DisposableEffect(botId) {
-        val watch = ScreenWatch(
+    val watch = remember(botId, session) {
+        ScreenWatch(
             start = session::watchScreen,
             stop = session::stopWatchingScreen,
         )
+    }
+    DisposableEffect(watch, botId) {
         watch.watch(botId)
         onDispose { watch.release() }
     }
@@ -87,6 +95,16 @@ fun ComputerScreen(botId: String, onBack: () -> Unit) {
             ?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
             ?.asImageBitmap()
     }
+    var frameTimedOut by remember(botId) { mutableStateOf(false) }
+    var retryToken by remember(botId) { mutableIntStateOf(0) }
+    LaunchedEffect(botId, bot.busy, image == null, retryToken) {
+        frameTimedOut = false
+        if (bot.busy == true && image == null) {
+            delay(ComputerPolicy.FRAME_WAIT_TIMEOUT_MS)
+            frameTimedOut = true
+        }
+    }
+    val isJa = LocalAppStrings.current.isJa
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (image != null) {
@@ -97,10 +115,28 @@ fun ComputerScreen(botId: String, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
+            val waitingState = ComputerPolicy.waitingState(bot, frameTimedOut)
             Waiting(
-                headline = ComputerPolicy.waitingHeadline(bot),
-                explanation = ComputerPolicy.IDLE_EXPLANATION.takeIf {
-                    ComputerPolicy.explainsIdle(bot)
+                state = waitingState,
+                headline = when (waitingState) {
+                    ComputerPolicy.WaitingState.TIMED_OUT ->
+                        if (isJa) "画面フレームがまだ届いていません" else "No screen frame received yet"
+                    ComputerPolicy.WaitingState.LOADING -> ComputerPolicy.waitingHeadline(bot)
+                    ComputerPolicy.WaitingState.IDLE ->
+                        if (isJa) "待機中です" else ComputerPolicy.waitingHeadline(bot)
+                },
+                explanation = when (waitingState) {
+                    ComputerPolicy.WaitingState.TIMED_OUT ->
+                        if (isJa) "操作中の画面がない可能性があります。" else "This bot may not have an active screen output right now."
+                    ComputerPolicy.WaitingState.IDLE ->
+                        if (isJa) "このボットのコンピューターは作業中のみ画面が取得されます。" else ComputerPolicy.IDLE_EXPLANATION
+                    ComputerPolicy.WaitingState.LOADING -> null
+                },
+                retryLabel = if (isJa) "再試行" else "Retry",
+                onRetry = {
+                    watch.release()
+                    watch.watch(botId)
+                    retryToken++
                 },
             )
         }
@@ -216,21 +252,38 @@ fun ComputerScreen(botId: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Waiting(headline: String, explanation: String?) {
+private fun Waiting(
+    state: ComputerPolicy.WaitingState,
+    headline: String,
+    explanation: String?,
+    retryLabel: String,
+    onRetry: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(24.dp),
-            strokeWidth = 2.dp,
-            color = Color.White,
-        )
+        if (state == ComputerPolicy.WaitingState.LOADING) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_display),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.size(32.dp),
+            )
+        }
         Text(
             text = headline,
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 32.dp),
         )
         explanation?.let {
             Text(
@@ -240,6 +293,17 @@ private fun Waiting(headline: String, explanation: String?) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 32.dp),
             )
+        }
+        if (state == ComputerPolicy.WaitingState.TIMED_OUT) {
+            OutlinedButton(
+                onClick = onRetry,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+            ) {
+                Text(
+                    text = retryLabel,
+                    color = Color.White,
+                )
+            }
         }
     }
 }

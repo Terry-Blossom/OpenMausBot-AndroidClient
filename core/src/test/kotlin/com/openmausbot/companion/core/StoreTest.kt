@@ -121,6 +121,20 @@ class StoreTest {
     }
 
     @Test
+    fun scrollbackPrependsBatchedPagesInChronologicalOrderWithoutDuplicating() {
+        val state = CompanionState(messages = mapOf("t1" to listOf(message("e"), message("f"))))
+            .prependPages(
+                listOf(
+                    ThreadPage(listOf(message("c"), message("d"), message("e")), true),
+                    ThreadPage(listOf(message("a"), message("b"), message("c")), false),
+                ),
+                "t1",
+            )
+        assertEquals(listOf("a", "b", "c", "d", "e", "f"), state.transcript("t1").map(Message::id))
+        assertEquals(false, state.hasMore["t1"])
+    }
+
+    @Test
     fun searchWindowMergesAndOrdersWithoutDuplicating() {
         val state = CompanionState(messages = mapOf(
             "t1" to listOf(message("d", 4.0), message("e", 5.0)),

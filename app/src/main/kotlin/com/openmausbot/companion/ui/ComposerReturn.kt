@@ -20,4 +20,18 @@ object ComposerReturn {
         if (!isReturnKey || !keyDown) return false
         return if (shiftEnterOnly) shift else !shift && !fromSoftwareKeyboard
     }
+
+    fun insertsNewline(
+        isReturnKey: Boolean,
+        keyDown: Boolean,
+        shift: Boolean,
+        shiftEnterOnly: Boolean = false,
+    ): Boolean = isReturnKey && keyDown && shift && !shiftEnterOnly
+
+    fun insertNewline(text: String, selectionStart: Int, selectionEnd: Int): Pair<String, Int> {
+        val start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val end = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val updated = text.substring(0, start) + "\n" + text.substring(end)
+        return updated to (start + 1)
+    }
 }
