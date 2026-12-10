@@ -60,7 +60,7 @@ import com.openmausbot.companion.core.Room
 /*
  * The home screen's pieces, at the reference's measurements
  * (docs/redesign/reference/motion-spec.md, §2 Home): a big centred bot, folders
- * that open in place, 78 dp rows, round buttons floating at the corners and a
+ * that open in place, 66 dp rows, round buttons floating at the corners and a
  * search pill along the bottom.
  */
 
@@ -240,7 +240,7 @@ internal fun HomeFolder(
 private val FOLDER_HEADER = 42.dp
 
 /**
- * One conversation, 78 dp: a 46.5 dp face, the name in medium weight with the
+ * One conversation, 66 dp: a 60 dp face, the name in medium weight with the
  * time at the right, one line of preview beneath with the unread dot at its end.
  * Pressed, the content shrinks to 96% and dims to 77%; the background never
  * changes.
@@ -365,8 +365,8 @@ internal fun HomeRow(
     }
 }
 
-private val ROW_HEIGHT = 78.dp
-private val ROW_AVATAR = 46.5.dp
+private val ROW_HEIGHT = 66.dp
+private val ROW_AVATAR = 60.dp
 
 /** One line of an anchored menu. */
 internal data class MenuItem(
