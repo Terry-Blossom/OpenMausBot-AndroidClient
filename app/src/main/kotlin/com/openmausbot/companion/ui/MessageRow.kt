@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
@@ -44,13 +45,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -84,6 +84,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -96,6 +97,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.openmausbot.companion.R
 import com.openmausbot.companion.core.AttachedMessageContent
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.DisplayedMessageAttachment
@@ -299,57 +303,176 @@ fun MessageRow(
             }
         }
 
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            if (!isPendingEdit) Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                Reactions.CHOICES.forEach { emoji ->
-                    Text(
-                        text = emoji,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier
-                            .clickable {
-                                menuOpen = false
-                                haptics.play(TactileAction.TOGGLE_REACTION)
-                                scope.launch { session.react(message, chat.threadId, emoji) }
-                            }
-                            .padding(8.dp),
-                    )
-                }
-            }
-            MessageActions.copyableText(message)?.let { text ->
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(if (LocalAppStrings.current.isJa) "コピー" else "Copy") },
-                    onClick = {
-                        menuOpen = false
-                        scope.launch {
-                            clipboard.setClipEntry(
-                                ClipEntry(ClipData.newPlainText(MESSAGE_CLIP_LABEL, text)),
-                            )
-                        }
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(if (LocalAppStrings.current.isJa) "テキストを選択" else "Select text") },
-                    onClick = {
-                        menuOpen = false
-                        selectingText = text
-                    },
-                )
-            }
-            // Attachment messages cannot be reconstructed by a text-only edit.
-            // The policy also keeps their private transport paths out of the UI.
+        if (menuOpen) {
+            val isJa = LocalAppStrings.current.isJa
+            val copyableText = MessageActions.copyableText(message)
             val editableText = MessageActions.editableText(message)
-            if (editableText != null && bot != null && !isPendingEdit) {
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(if (LocalAppStrings.current.isJa) "編集して再送信" else "Edit and retry") },
-                    enabled = bot.busy != true && editPending == null,
-                    onClick = {
-                        menuOpen = false
-                        editText = editableText
-                        editing = true
-                    },
-                )
+            val canShowEdit = editableText != null && bot != null && !isPendingEdit
+            val hasActions = copyableText != null || canShowEdit
+
+            Dialog(
+                onDismissRequest = { menuOpen = false },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { menuOpen = false }
+                        .padding(horizontal = 20.dp, vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 420.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (!isPendingEdit) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shadowElevation = 8.dp,
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {},
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Reactions.CHOICES.forEach { emoji ->
+                                        Text(
+                                            text = emoji,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    menuOpen = false
+                                                    haptics.play(TactileAction.TOGGLE_REACTION)
+                                                    scope.launch { session.react(message, chat.threadId, emoji) }
+                                                }
+                                                .padding(8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {},
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp),
+                                contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart,
+                            ) {
+                                MessageContent(
+                                    chat = chat,
+                                    message = message,
+                                    endsRun = endsRun,
+                                    haptics = haptics,
+                                    openLink = null,
+                                    openAttachment = null,
+                                    openThread = null,
+                                )
+                            }
+                        }
+
+                        if (hasActions) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shadowElevation = 8.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (copyableText != null) {
+                                        MessageOverlayActionRow(
+                                            label = if (isJa) "コピー" else "Copy",
+                                            leadingIcon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_content_copy),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                scope.launch {
+                                                    clipboard.setClipEntry(
+                                                        ClipEntry(ClipData.newPlainText(MESSAGE_CLIP_LABEL, copyableText)),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        )
+                                        MessageOverlayActionRow(
+                                            label = if (isJa) "テキストを選択" else "Select text",
+                                            leadingIcon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_select_all),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                selectingText = copyableText
+                                            },
+                                        )
+                                    }
+                                    if (canShowEdit) {
+                                        if (copyableText != null) {
+                                            HorizontalDivider(
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                            )
+                                        }
+                                        val editEnabled = bot.busy != true && editPending == null
+                                        MessageOverlayActionRow(
+                                            label = if (isJa) "編集して再送信" else "Edit and retry",
+                                            enabled = editEnabled,
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Edit,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                editText = editableText
+                                                editing = true
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -443,6 +566,31 @@ private fun SelectableTextDialog(text: String, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (LocalAppStrings.current.isJa) "完了" else "Done") } },
     )
+}
+
+@Composable
+private fun MessageOverlayActionRow(
+    label: String,
+    leadingIcon: @Composable () -> Unit,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        leadingIcon()
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
 }
 
 @Composable

@@ -158,6 +158,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
     var renameText by remember { mutableStateOf("") }
     var movingSectionBot by remember { mutableStateOf<Bot?>(null) }
     var deletingBot by remember { mutableStateOf<Bot?>(null) }
+    var deletingRoom by remember { mutableStateOf<Room?>(null) }
     var inspectingBot by remember { mutableStateOf<Bot?>(null) }
     var moreMenuBot by remember { mutableStateOf<Bot?>(null) }
 
@@ -259,6 +260,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
     val row: @Composable (ChatSummary) -> Unit = { summary ->
         val botChat = summary.chat as? Chat.BotChat
         val bot = botChat?.bot
+        val room = (summary.chat as? Chat.RoomChat)?.room
         val isExpanded = bot != null && bot.id in expandedThreadBots
         Column(modifier = Modifier.fillMaxWidth()) {
             HomeRow(
@@ -272,7 +274,11 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 face = faces[summary.id] ?: MausState.IDLE,
                 waiting = summary.id in waiting,
                 onClick = { openChat(summary.chat) },
-                onLongClick = bot?.let { b -> { contextMenuBot = b } },
+                onLongClick = when {
+                    bot != null -> { { contextMenuBot = bot } }
+                    room != null && !room.isEveryoneRoom() -> { { deletingRoom = room } }
+                    else -> null
+                },
                 showProviderIcon = showProviderIcons,
                 threadsExpanded = isExpanded,
                 onToggleThreads = bot?.let { b ->
@@ -1008,6 +1014,26 @@ fun RosterScreen(navigator: CompanionNavigator) {
             },
             dismissButton = {
                 TextButton(onClick = { deletingBot = null }) { Text(strings.cancel) }
+            },
+        )
+    }
+
+    deletingRoom?.let { room ->
+        val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value == AppLanguage.JA
+        AlertDialog(
+            onDismissRequest = { deletingRoom = null },
+            title = { Text(if (isJa) "グループチャットを削除" else "Delete group chat") },
+            text = { Text(if (isJa) "「${room.name}」を削除しますか？" else "Delete \"${room.name}\"?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deletingRoom = null
+                        scope.launch { session.deleteRoom(room) }
+                    },
+                ) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingRoom = null }) { Text(strings.cancel) }
             },
         )
     }

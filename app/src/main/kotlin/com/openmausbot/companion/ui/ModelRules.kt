@@ -6,6 +6,9 @@ import com.openmausbot.companion.core.ModelSelection
 /** One row of the model picker. */
 data class ModelChoice(val id: String, val label: String)
 
+/** One provider and its matching model choices for the picker. */
+data class FilteredInstanceModels(val instance: Instance, val models: List<ModelChoice>)
+
 /**
  * The Model section of bot settings, as rules — the decision half of the
  * section `ios/App/AgentProfileView.swift` added in #699.
@@ -124,5 +127,38 @@ object ModelRules {
     fun effortLabel(effort: String): String = when (effort.lowercase()) {
         "xhigh" -> "X-High"
         else -> effort.replaceFirstChar { it.uppercase() }
+    }
+
+    /**
+     * Filters available providers and their models by [query] (trimmed, case-insensitive).
+     * When [query] is blank, returns all providers from [instanceChoices] with all their models.
+     * When [query] matches a provider's id or display name, keeps all of that provider's models;
+     * otherwise keeps only models whose id or label matches [query], dropping providers with no matches.
+     */
+    fun filterInstanceModels(
+        instances: List<Instance>,
+        saved: ModelSelection,
+        query: String,
+    ): List<FilteredInstanceModels> {
+        val q = query.trim()
+        val choices = instanceChoices(instances, saved)
+        return choices.mapNotNull { inst ->
+            val selectedForInst = if (inst.instanceId == saved.instanceId) saved.model else ""
+            val allModels = modelChoices(inst, selectedForInst)
+            if (q.isEmpty()) {
+                FilteredInstanceModels(inst, allModels)
+            } else {
+                val providerMatches = inst.instanceId.contains(q, ignoreCase = true) ||
+                    (inst.displayName?.contains(q, ignoreCase = true) == true)
+                val matched = if (providerMatches) {
+                    allModels
+                } else {
+                    allModels.filter {
+                        it.id.contains(q, ignoreCase = true) || it.label.contains(q, ignoreCase = true)
+                    }
+                }
+                if (matched.isEmpty()) null else FilteredInstanceModels(inst, matched)
+            }
+        }
     }
 }

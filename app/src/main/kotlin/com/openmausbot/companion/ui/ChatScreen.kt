@@ -1637,7 +1637,6 @@ private fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatModelPickerSheet(
     bot: Bot,
@@ -1661,195 +1660,21 @@ private fun ChatModelPickerSheet(
         modelsLoaded = true
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ProviderBadge(
-                    provider = "${savedSelection.instanceId} ${savedSelection.model}",
-                    size = 20.dp,
-                )
-                Text(
-                    text = strings.modelLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
+    ModelPickerModalSheet(
+        botBusy = liveBot.busy,
+        savedSelection = savedSelection,
+        instances = instances,
+        modelsLoaded = modelsLoaded,
+        isJa = isJa,
+        strings = strings,
+        onSelect = { nextSelection, closeSheet ->
+            scope.launch {
+                session.updateModel(nextSelection, forBot = liveBot)
+                if (closeSheet) onDismiss()
             }
-
-            if (!modelsLoaded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                }
-            } else {
-                val currentInstance = instances.firstOrNull { it.instanceId == savedSelection.instanceId }
-                val modelNote = ModelRules.note(liveBot.busy, currentInstance)
-                modelNote?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = secondaryTint,
-                    )
-                }
-
-                val effortLevels = ModelRules.effortLevels(currentInstance)
-                if (effortLevels.isNotEmpty()) {
-                    val effortOptions = buildList<Pair<String?, String>> {
-                        effortLevels.forEach { level ->
-                            val label = if (isJa) when (level) {
-                                "low" -> "低"
-                                "medium" -> "中"
-                                "high" -> "高"
-                                else -> ModelRules.effortLabel(level)
-                            } else {
-                                ModelRules.effortLabel(level)
-                            }
-                            add(level to label)
-                        }
-                        add(null to if (isJa) "デフォルト" else ModelRules.DEFAULT_EFFORT_LABEL)
-                    }
-                    Text(
-                        text = strings.reasoningLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = secondaryTint,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        effortOptions.forEach { (value, label) ->
-                            val selected = savedSelection.effort?.takeIf { it.isNotEmpty() } == value
-                            val nextSelection = savedSelection.copy(effort = value)
-                            val canSend = ModelRules.canApply(
-                                loaded = modelsLoaded,
-                                botBusy = liveBot.busy,
-                                instance = currentInstance,
-                                draft = nextSelection,
-                                saved = savedSelection,
-                            )
-                            val enabled = canSend || selected
-                            Box(
-                                modifier = Modifier
-                                    .alpha(if (enabled) 1f else 0.45f)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceVariant,
-                                    )
-                                    .clickable(enabled = enabled) {
-                                        if (!canSend) return@clickable
-                                        scope.launch {
-                                            session.updateModel(nextSelection, forBot = liveBot)
-                                        }
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val choices = ModelRules.instanceChoices(instances, savedSelection)
-                if (choices.isEmpty()) {
-                    Text(
-                        text = ModelRules.NONE_AVAILABLE,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = secondaryTint,
-                    )
-                } else {
-                    choices.forEach { inst ->
-                        Text(
-                            text = ModelRules.instanceLabel(inst),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = secondaryTint,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                        ModelRules.modelChoices(
-                            inst,
-                            if (inst.instanceId == savedSelection.instanceId) savedSelection.model else "",
-                        ).forEach { choice ->
-                            val isSelected = savedSelection.instanceId == inst.instanceId &&
-                                savedSelection.model == choice.id
-                            val nextEffort = if (inst.instanceId == savedSelection.instanceId) {
-                                savedSelection.effort?.takeIf { it in ModelRules.effortLevels(inst) }
-                            } else {
-                                null
-                            }
-                            val nextSelection = ModelSelection(inst.instanceId, choice.id, nextEffort)
-                            val canSend = ModelRules.canApply(
-                                loaded = modelsLoaded,
-                                botBusy = liveBot.busy,
-                                instance = inst,
-                                draft = nextSelection,
-                                saved = savedSelection,
-                            )
-                            val rowEnabled = canSend || isSelected
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(if (rowEnabled) 1f else 0.45f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.surfaceVariant
-                                        else Color.Transparent,
-                                    )
-                                    .clickable(enabled = rowEnabled) {
-                                        if (!canSend) {
-                                            onDismiss()
-                                            return@clickable
-                                        }
-                                        scope.launch {
-                                            session.updateModel(nextSelection, forBot = liveBot)
-                                            onDismiss()
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                ProviderBadge(provider = "${inst.instanceId} ${choice.id}", size = 18.dp)
-                                Text(
-                                    text = choice.label.ifBlank { choice.id },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+        },
+        onDismiss = onDismiss,
+    )
 }
 
 /** Leaving: a round button, with what is unread everywhere else as a badge. */

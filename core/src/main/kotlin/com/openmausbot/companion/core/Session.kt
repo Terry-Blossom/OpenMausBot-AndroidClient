@@ -1610,6 +1610,20 @@ class Session(
         }
     }
 
+    suspend fun deleteRoom(room: Room): Boolean {
+        val activeClient = client ?: return false
+        return try {
+            activeClient.deleteRoom(room.id)
+            currentCoroutineContext().ensureActive()
+            _state.update { it.apply(Frame.RoomDeleted(room.id)) }
+            true
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _actionError.value = error.message
+            false
+        }
+    }
+
     /**
      * Create or extend a derived sidebar section in one server transaction.
      * The desktop has no standalone section resource yet, so we merge the

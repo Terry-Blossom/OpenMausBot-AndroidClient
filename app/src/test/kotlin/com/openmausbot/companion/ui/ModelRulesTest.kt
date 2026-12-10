@@ -94,6 +94,57 @@ class ModelRulesTest {
         assertEquals("Medium", ModelRules.effortLabel("medium"))
     }
 
+    @Test
+    fun `filterInstanceModels returns all available providers and models for blank query`() {
+        val result = ModelRules.filterInstanceModels(listOf(codex, claude, gone), saved, "   ")
+        assertEquals(
+            listOf(
+                FilteredInstanceModels(
+                    codex,
+                    listOf(ModelChoice("gpt-5", "GPT-5"), ModelChoice("gpt-5-mini", "GPT-5 mini")),
+                ),
+                FilteredInstanceModels(
+                    claude,
+                    listOf(ModelChoice("opus", "Opus"), ModelChoice("sonnet", "Sonnet")),
+                ),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `filterInstanceModels keeps all models of a provider matching by id or displayName`() {
+        val byId = ModelRules.filterInstanceModels(listOf(codex, claude), saved, "CODEX")
+        assertEquals(listOf(codex), byId.map { it.instance })
+        assertEquals(2, byId.single().models.size)
+
+        val anthropic = claude.copy(displayName = "Anthropic Claude")
+        val byDisplayName = ModelRules.filterInstanceModels(listOf(codex, anthropic), saved, "anthropic")
+        assertEquals(listOf(anthropic), byDisplayName.map { it.instance })
+        assertEquals(2, byDisplayName.single().models.size)
+    }
+
+    @Test
+    fun `filterInstanceModels matches model id or label and drops providers with no matches`() {
+        val byModelId = ModelRules.filterInstanceModels(listOf(codex, claude), saved, "gpt-5-mini")
+        assertEquals(
+            listOf(FilteredInstanceModels(codex, listOf(ModelChoice("gpt-5-mini", "GPT-5 mini")))),
+            byModelId,
+        )
+
+        val byModelLabel = ModelRules.filterInstanceModels(listOf(codex, claude), saved, "sonnet")
+        assertEquals(
+            listOf(FilteredInstanceModels(claude, listOf(ModelChoice("sonnet", "Sonnet")))),
+            byModelLabel,
+        )
+    }
+
+    @Test
+    fun `filterInstanceModels returns empty list when nothing matches`() {
+        val result = ModelRules.filterInstanceModels(listOf(codex, claude), saved, "nonexistent-model")
+        assertTrue(result.isEmpty())
+    }
+
     private fun instance(
         id: String,
         default: String,

@@ -1944,6 +1944,42 @@ class SessionTest {
         scope.cancel()
     }
 
+    @Test
+    fun deleteRoomCallsDeleteEndpointAndRemovesRoomFromState() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val connection = requireNotNull(Connection.parse(server.url("/").toString()))
+            val tokens = FakeTokenStore().apply { saved[connection.id] = "device-token" }
+            val session = session(
+                connectionStore = FakeConnectionStore(connection),
+                tokenStore = tokens,
+            )
+            session.awaitRestored()
+
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"group":${roomJson()}}"""),
+            )
+            val room = requireNotNull(session.createRoom("Launch Team", listOf("b1", "b2")))
+            assertEquals(listOf(room.id), session.state.value.rooms.map(Room::id))
+            server.takeRequest()
+
+            server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+            val deleted = session.deleteRoom(room)
+            assertTrue(deleted)
+            assertTrue(session.state.value.rooms.isEmpty())
+
+            val request = server.takeRequest()
+            assertEquals("DELETE", request.method)
+            assertEquals("/api/groups/g-new", request.path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
     private fun kotlinx.coroutines.test.TestScope.session(
         connectionStore: ConnectionStore = FakeConnectionStore(),
         tokenStore: TokenStore = FakeTokenStore(),

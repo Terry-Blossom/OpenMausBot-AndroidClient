@@ -667,110 +667,27 @@ internal fun AgentProfileSheet(
                 }
 
                 if (pickingModel) {
-                    val savedSelection = openedTask.modelSelection
-                    val currentInstance = instances.firstOrNull { it.instanceId == savedSelection.instanceId }
-                    val modelNote = ModelRules.note(openedTask.busy, currentInstance)
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { pickingModel = false },
-                        title = { Text(strings.modelLabel) },
-                        text = {
-                            Column(
-                                modifier = Modifier
-                                    .heightIn(max = 360.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                if (!modelsLoaded) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                } else {
-                                    val choices = ModelRules.instanceChoices(instances, savedSelection)
-                                    if (choices.isEmpty()) {
-                                        Text(
-                                            text = ModelRules.NONE_AVAILABLE,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = secondaryTint,
-                                        )
-                                    }
-                                    modelNote?.let {
-                                        Text(
-                                            text = it,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = secondaryTint,
-                                        )
-                                    }
-                                    choices.forEach { inst ->
-                                        Text(
-                                            text = ModelRules.instanceLabel(inst),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = secondaryTint,
-                                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                                        )
-                                        ModelRules.modelChoices(
-                                            inst,
-                                            if (inst.instanceId == savedSelection.instanceId) savedSelection.model else "",
-                                        ).forEach { choice ->
-                                            val isSelected = savedSelection.instanceId == inst.instanceId &&
-                                                savedSelection.model == choice.id
-                                            // A provider change drops the saved effort (the
-                                            // `defaultsFor` rule); staying on the provider
-                                            // keeps it only while the provider still offers it.
-                                            val nextEffort = if (inst.instanceId == savedSelection.instanceId) {
-                                                savedSelection.effort?.takeIf { it in ModelRules.effortLevels(inst) }
-                                            } else {
-                                                null
-                                            }
-                                            val nextSelection = ModelSelection(inst.instanceId, choice.id, nextEffort)
-                                            val canSend = ModelRules.canApply(
-                                                loaded = modelsLoaded,
-                                                botBusy = openedTask.busy,
-                                                instance = inst,
-                                                draft = nextSelection,
-                                                saved = savedSelection,
-                                            )
-                                            val rowEnabled = canSend || isSelected
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .alpha(if (rowEnabled) 1f else 0.45f)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-                                                    .clickable(enabled = rowEnabled) {
-                                                        pickingModel = false
-                                                        if (!canSend) return@clickable
-                                                        scope.launch {
-                                                            val updated = session.updateModel(
-                                                                nextSelection,
-                                                                forBot = openedTask,
-                                                            )
-                                                            if (updated != null) {
-                                                                savedModel = updated.modelSelection
-                                                                showModel(updated.modelSelection)
-                                                            }
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                ProviderBadge(provider = "${inst.instanceId} ${choice.id}", size = 16.dp)
-                                                Text(
-                                                    text = choice.label.ifBlank { choice.id },
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                if (isSelected) {
-                                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                }
-                                            }
-                                        }
-                                    }
+                    ModelPickerModalSheet(
+                        botBusy = openedTask.busy,
+                        savedSelection = savedModel,
+                        instances = instances,
+                        modelsLoaded = modelsLoaded,
+                        isJa = isJa,
+                        strings = strings,
+                        onSelect = { nextSelection, closeSheet ->
+                            if (closeSheet) pickingModel = false
+                            scope.launch {
+                                val updated = session.updateModel(
+                                    nextSelection,
+                                    forBot = openedTask,
+                                )
+                                if (updated != null) {
+                                    savedModel = updated.modelSelection
+                                    showModel(updated.modelSelection)
                                 }
                             }
                         },
-                        confirmButton = {},
-                        dismissButton = {
-                            TextButton(onClick = { pickingModel = false }) { Text(strings.cancel) }
-                        },
+                        onDismiss = { pickingModel = false },
                     )
                 }
 
