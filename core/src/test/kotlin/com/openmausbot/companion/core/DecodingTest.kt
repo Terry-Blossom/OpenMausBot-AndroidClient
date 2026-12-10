@@ -630,4 +630,25 @@ class DecodingTest {
         )
         assertNull(plain.tool?.claudeUpdate)
     }
+
+    @Test
+    fun decodesAbortedAndCancelledFlagsOnMessageAndTheirAbsence() {
+        val aborted = CompanionJson.decodeFromString<Message>(
+            """{"id":"m7","role":"bot","kind":"text","at":1,"text":"partial","aborted":true}""",
+        )
+        assertEquals(true, aborted.aborted)
+        assertNull(aborted.cancelled)
+
+        val cancelled = CompanionJson.decodeFromString<Message>(
+            """{"id":"m8","role":"user","kind":"text","at":2,"text":"queued","cancelled":true}""",
+        )
+        assertNull(cancelled.aborted)
+        assertEquals(true, cancelled.cancelled)
+
+        val plain = CompanionJson.decodeFromString<Message>(
+            """{"id":"m9","role":"bot","kind":"text","at":3,"text":"done"}""",
+        )
+        assertNull(plain.aborted)
+        assertNull(plain.cancelled)
+    }
 }

@@ -245,6 +245,7 @@ private fun LoadedChat(
     onOpenOverview: (String) -> Unit,
     onOpenConnectedApps: () -> Unit,
     onOpenRoutines: () -> Unit,
+    @Suppress("UNUSED_PARAMETER")
     retainsDraft: (chatId: String) -> Boolean,
     onSelectTask: (ChatTarget) -> Unit,
     onOpenChat: (Chat) -> Unit,
@@ -542,16 +543,25 @@ private fun LoadedChat(
     // switching away and back. Only typed text enters saved instance state;
     // dictation and attachments remain memory-only. Back clears this owner's
     // drafts, while a Computer push retains them.
+    val chatPreferences = environment.chatPreferences
     val heldOnEntry = remember(draftKey, chatDrafts) { chatDrafts.get(draftKey) }
+    val initialSaveable = remember(draftKey, chatDrafts, chatPreferences) {
+        heldOnEntry?.typedSnapshot ?: chatPreferences.threadDraft(draftKey)
+    }
     // Hoist the saver: building it inline in rememberSaveable reallocates the
     // Saver + both lambdas on every LoadedChat recomposition (partials included).
-    val composerSaver = remember(draftKey, chatDrafts) {
-        ChatComposerDraft.saver(draftKey, chatDrafts)
+    val composerSaver = remember(draftKey, chatDrafts, chatPreferences) {
+        ChatComposerDraft.saver(draftKey, chatDrafts) { typed ->
+            chatPreferences.saveThreadDraft(draftKey, typed)
+        }
     }
     val composer = rememberSaveable(draftKey, chatDrafts, saver = composerSaver) {
         chatDrafts.composer(
             draftKey,
-            initialSaveable = heldOnEntry?.typedSnapshot.orEmpty(),
+            initialSaveable = initialSaveable,
+            onTypedSnapshotChanged = { typed ->
+                chatPreferences.saveThreadDraft(draftKey, typed)
+            },
         )
     }
     val draft = composer.text
@@ -614,16 +624,6 @@ private fun LoadedChat(
     DisposableEffect(lifecycleOwner, threadId) {
         dictation.bind(lifecycleOwner)
         onDispose { dictation.unbind(lifecycleOwner) }
-    }
-
-    // Drop the in-memory entry when the chat leaves the stack (roster pop or
-    // stack rewrite). Keep it when Computer is pushed on top.
-    DisposableEffect(chatId) {
-        onDispose {
-            if (!retainsDraft(chatId)) {
-                chatDrafts.clearOwner(chatId)
-            }
-        }
     }
 
     // Always join against the text frozen at capture start. A newer partial
@@ -949,11 +949,8 @@ private fun LoadedChat(
         hudOpen = false
     }
 
-    // Clear draft while still composed so rememberSaveable does not resurrect
-    // it after a roster pop. Computer push never takes this path.
+    // Keep per-thread drafts intact across roster navigation and thread switches.
     fun leaveToRoster() {
-        composer.onLeaveToRoster()
-        publishFrom(composer)
         onBack()
     }
 
@@ -1955,7 +1952,15 @@ private fun BrowserTabStrip(
     onNewTab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tabListState = rememberLazyListState()
+    LaunchedEffect(activeThreadId, tabs) {
+        val index = tabs.indexOfFirst { it.threadId == activeThreadId }
+        if (index >= 0) {
+            tabListState.animateScrollToItem(index)
+        }
+    }
     LazyRow(
+        state = tabListState,
         modifier = modifier
             .fillMaxWidth()
             .height(34.dp)

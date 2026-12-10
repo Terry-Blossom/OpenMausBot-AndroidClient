@@ -27,6 +27,7 @@ class ChatComposerDraft(
     private val chatId: String,
     private val holder: ChatDraftHolder,
     initialSaveable: String,
+    private val onTypedSnapshotChanged: ((String) -> Unit)? = null,
 ) {
     /** Volatile field text — may contain speech. Never what the saver persists. */
     var text: String by mutableStateOf("")
@@ -75,9 +76,13 @@ class ChatComposerDraft(
         if (value.text != next || value.composition != null) {
             value = TextFieldValue(text = next, selection = TextRange(next.length))
         }
+        val snapshotChanged = saveableValue != nextProvenance.typedSnapshot
         saveableValue = nextProvenance.typedSnapshot
         contaminated = nextProvenance.contaminated
         holder.put(chatId, next, nextProvenance)
+        if (snapshotChanged) {
+            onTypedSnapshotChanged?.invoke(saveableValue)
+        }
     }
 
     /**
@@ -94,10 +99,14 @@ class ChatComposerDraft(
             } else {
                 Dictation.afterTypedEdit(provenance, nextText)
             }
+            val snapshotChanged = saveableValue != nextProvenance.typedSnapshot
             text = nextText
             saveableValue = nextProvenance.typedSnapshot
             contaminated = nextProvenance.contaminated
             holder.put(chatId, nextText, nextProvenance)
+            if (snapshotChanged) {
+                onTypedSnapshotChanged?.invoke(saveableValue)
+            }
         }
     }
 
@@ -150,12 +159,14 @@ class ChatComposerDraft(
         fun saver(
             chatId: String,
             holder: ChatDraftHolder,
+            onTypedSnapshotChanged: ((String) -> Unit)? = null,
         ): Saver<ChatComposerDraft, Any> = Saver(
             save = { listOf(TYPED_MARKER, it.saveableValue) },
             restore = { raw ->
                 holder.composer(
                     chatId,
                     initialSaveable = typedSnapshotFromSaved(raw).orEmpty(),
+                    onTypedSnapshotChanged = onTypedSnapshotChanged,
                 )
             },
         )

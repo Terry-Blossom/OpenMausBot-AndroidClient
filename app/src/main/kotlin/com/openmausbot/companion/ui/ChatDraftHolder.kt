@@ -37,8 +37,14 @@ class ChatDraftHolder {
     private val attachments = mutableMapOf<String, Attachments>()
     private val composers = mutableMapOf<String, ChatComposerDraft>()
 
-    fun composer(conversationId: String, initialSaveable: String = ""): ChatComposerDraft =
-        composers.getOrPut(conversationId) { ChatComposerDraft(conversationId, this, initialSaveable) }
+    fun composer(
+        conversationId: String,
+        initialSaveable: String = "",
+        onTypedSnapshotChanged: ((String) -> Unit)? = null,
+    ): ChatComposerDraft =
+        composers.getOrPut(conversationId) {
+            ChatComposerDraft(conversationId, this, initialSaveable, onTypedSnapshotChanged)
+        }
 
     fun register(ownerId: String, conversationId: String) {
         owners.getOrPut(ownerId) { mutableSetOf() }.add(conversationId)

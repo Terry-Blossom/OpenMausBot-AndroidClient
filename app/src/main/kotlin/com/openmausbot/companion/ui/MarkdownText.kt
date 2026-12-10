@@ -83,9 +83,13 @@ fun MarkdownText(
      * instead of handed to a browser that cannot reach it.
      */
     openLink: ((String) -> Unit)? = null,
+    textDecoration: TextDecoration? = null,
 ) {
     val blocks = Markdown.blocks(source)
-    CompositionLocalProvider(LocalLinkOpener provides openLink) {
+    CompositionLocalProvider(
+        LocalLinkOpener provides openLink,
+        LocalMarkdownTextDecoration provides textDecoration,
+    ) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             blocks.forEachIndexed { index, block ->
                 MarkdownBlockView(block, tail = caret && index == blocks.lastIndex)
@@ -96,14 +100,17 @@ fun MarkdownText(
 
 /** The opener [MarkdownText] was given, reachable from every block's inline run. */
 private val LocalLinkOpener = compositionLocalOf<((String) -> Unit)?> { null }
+private val LocalMarkdownTextDecoration = compositionLocalOf<TextDecoration?> { null }
 
 @Composable
 private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
     val muted = secondaryTint
     val chatFontSize = LocalChatFontSize.current
+    val textDecoration = LocalMarkdownTextDecoration.current
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = chatFontSize.fontSp.sp,
         lineHeight = chatFontSize.lineHeightSp.sp,
+        textDecoration = textDecoration,
     )
     when (block) {
         is MarkdownBlock.Paragraph ->
@@ -120,6 +127,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
                     else -> 17.sp
                 },
                 fontWeight = FontWeight.SemiBold,
+                textDecoration = textDecoration,
                 modifier = Modifier.padding(top = 2.dp),
             )
 
@@ -344,6 +352,7 @@ private fun MarkerRow(symbol: String, indent: Int, text: String, tail: Boolean, 
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = chatFontSize.fontSp.sp,
         lineHeight = chatFontSize.lineHeightSp.sp,
+        textDecoration = LocalMarkdownTextDecoration.current,
     )
     Row(
         modifier = Modifier.padding(start = (indent * 14).dp),

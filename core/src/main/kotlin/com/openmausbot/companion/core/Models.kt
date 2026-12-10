@@ -255,6 +255,9 @@ data class Message(
     /** `kind == WIDGET`: server-authored interactive widget payload. */
     val widget: WidgetPayload? = null,
     val serverCard: Boolean? = null,
+    /** Set when the message or its turn was aborted/cancelled mid-flight. */
+    val aborted: Boolean? = null,
+    val cancelled: Boolean? = null,
 ) {
     @Serializable(with = MessageKindSerializer::class)
     enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, WIDGET, UNKNOWN }

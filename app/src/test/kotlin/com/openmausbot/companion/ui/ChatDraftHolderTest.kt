@@ -301,4 +301,48 @@ class ChatDraftHolderTest {
         assertEquals(TextRange.Zero, composer.value.selection)
         assertNull(composer.value.composition)
     }
+
+    @Test
+    fun persistedTypedDraftSyncsPerThreadAndClearsOnSendOrEmpty() {
+        val persisted = mutableMapOf<String, String>()
+        fun saveDraft(threadId: String, text: String) {
+            if (text.isEmpty()) persisted.remove(threadId) else persisted[threadId] = text
+        }
+
+        val holder = ChatDraftHolder()
+        val threadA = holder.composer("thread-a") { saveDraft("thread-a", it) }
+        val threadB = holder.composer("thread-b") { saveDraft("thread-b", it) }
+
+        threadA.onValueChange(TextFieldValue("first thread draft"))
+        threadB.onTypedChange("second thread draft")
+        assertEquals("first thread draft", persisted["thread-a"])
+        assertEquals("second thread draft", persisted["thread-b"])
+
+        // Dictation stays volatile and must not overwrite the persisted typed snapshot.
+        threadA.onDictation(Dictation.draft(base = "first thread draft", transcript = "dictated"))
+        assertEquals("first thread draft dictated", threadA.text)
+        assertEquals("first thread draft", persisted["thread-a"])
+
+        // Simulate process restart: new holder seeded from persisted per-thread drafts.
+        val restartedHolder = ChatDraftHolder()
+        val restoredA = restartedHolder.composer(
+            "thread-a",
+            initialSaveable = persisted["thread-a"].orEmpty(),
+        ) { saveDraft("thread-a", it) }
+        val restoredB = restartedHolder.composer(
+            "thread-b",
+            initialSaveable = persisted["thread-b"].orEmpty(),
+        ) { saveDraft("thread-b", it) }
+        assertEquals("first thread draft", restoredA.text)
+        assertEquals("second thread draft", restoredB.text)
+
+        // Sending thread-a clears only thread-a.
+        restoredA.onSend()
+        assertNull(persisted["thread-a"])
+        assertEquals("second thread draft", persisted["thread-b"])
+
+        // Emptying thread-b clears thread-b.
+        restoredB.onValueChange(TextFieldValue(""))
+        assertNull(persisted["thread-b"])
+    }
 }

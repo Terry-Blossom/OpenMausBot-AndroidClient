@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
@@ -90,6 +91,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -528,6 +530,10 @@ private fun TextBubble(
     openAttachment: ((DisplayedMessageAttachment, Message, DownloadedFile?) -> Unit)?,
 ) {
     val mine = message.role == Message.Role.USER
+    val isJa = LocalAppStrings.current.isJa
+    val isCancelled = message.aborted == true || message.cancelled == true
+    val cancelledDecoration = if (isCancelled) TextDecoration.LineThrough else null
+    val cancelledAlpha = if (isCancelled) 0.65f else 1f
     val tail = TranscriptLayout.tail(message, endsRun)
     // A reply that is *entirely* a patch or a table is drawn as one. The gate is
     // in `:core` and it is strict: anything with a sentence in it stays a
@@ -585,9 +591,25 @@ private fun TextBubble(
             // Settled text is selectable, so a command, a URL or a paragraph can
             // be copied — as it can on iOS. The live bubble below is deliberately
             // left out: selecting text that is still growing fights the reader.
+            if (mine && message.steered == true) {
+                Text(
+                    text = if (isJa) "追加送信" else "Sent mid-turn",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = BubbleColor.mineText.copy(alpha = 0.9f),
+                    modifier = Modifier
+                        .background(
+                            BubbleColor.mineText.copy(alpha = 0.16f),
+                            RoundedCornerShape(6.dp),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
             when (card) {
-                is TranscriptCard.Diff -> DiffCard(card, isJa = LocalAppStrings.current.isJa)
-                is TranscriptCard.Table -> DataTableCard(card, isJa = LocalAppStrings.current.isJa)
+                is TranscriptCard.Diff -> DiffCard(card, isJa = isJa)
+                is TranscriptCard.Table -> DataTableCard(card, isJa = isJa)
                 null -> if (webhook != null) {
                     WebhookMessageBody(webhook)
                 } else if (mine) {
@@ -608,8 +630,9 @@ private fun TextBubble(
                                     style = MaterialTheme.typography.bodyLarge.copy(
                                         fontSize = chatFontSize.fontSp.sp,
                                         lineHeight = chatFontSize.lineHeightSp.sp,
+                                        textDecoration = cancelledDecoration,
                                     ),
-                                    color = BubbleColor.mineText,
+                                    color = BubbleColor.mineText.copy(alpha = cancelledAlpha),
                                 )
                             }
                         }
@@ -619,9 +642,18 @@ private fun TextBubble(
                         MarkdownText(
                             source = message.text.orEmpty(),
                             openLink = openLink?.let { open -> { url -> open(url, message) } },
+                            textDecoration = cancelledDecoration,
+                            modifier = Modifier.alpha(cancelledAlpha),
                         )
                     }
                 }
+            }
+            if (isCancelled) {
+                Text(
+                    text = if (isJa) "中止" else "Cancelled",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (mine) BubbleColor.mineText.copy(alpha = 0.72f) else secondaryTint,
+                )
             }
         }
         if (!mine && bubble) Spacer(Modifier.width(12.dp))
@@ -1174,7 +1206,14 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(card.title, style = MaterialTheme.typography.titleMedium)
+        val isStopped = card.stopped == true
+        Text(
+            card.title,
+            style = MaterialTheme.typography.titleMedium.copy(
+                textDecoration = if (isStopped) TextDecoration.LineThrough else null,
+            ),
+            color = if (isStopped) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f) else Color.Unspecified,
+        )
         // The detail of what is being approved is the thing worth copying.
         SelectionContainer {
             Text(card.subtitle, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
@@ -1332,7 +1371,13 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
                         tint = secondaryTint,
                         modifier = Modifier.size(16.dp),
                     )
-                    Text(text, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            textDecoration = if (card.stopped == true) TextDecoration.LineThrough else null,
+                        ),
+                        color = secondaryTint,
+                    )
                 }
             }
             // A fixed card lists the whole answer: no free-text reply exists,

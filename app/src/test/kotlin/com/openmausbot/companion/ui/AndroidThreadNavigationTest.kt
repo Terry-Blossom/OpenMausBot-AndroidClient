@@ -104,7 +104,7 @@ class AndroidThreadNavigationTest {
     }
 
     @Test
-    fun `the header switches exact threads and restores each typed draft until Back`() {
+    fun `the header switches exact threads and preserves each typed draft across Back`() {
         val initial = Destination.Chat(Chat.BotChat(fixture).target)
         val navigator = CompanionNavigator(listOf(Destination.Roster, initial))
         mount {
@@ -137,8 +137,10 @@ class AndroidThreadNavigationTest {
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Fixture Home").assertIsDisplayed()
-        assertNull(scene.environment.chatDrafts.get("first"))
-        assertNull(scene.environment.chatDrafts.get("second"))
+        assertEquals("Draft for the first thread", scene.environment.chatDrafts.get("first")?.text)
+        assertEquals("Draft for the second thread", scene.environment.chatDrafts.get("second")?.text)
+        assertEquals("Draft for the first thread", scene.environment.chatPreferences.threadDraft("first"))
+        assertEquals("Draft for the second thread", scene.environment.chatPreferences.threadDraft("second"))
     }
 
     @Test

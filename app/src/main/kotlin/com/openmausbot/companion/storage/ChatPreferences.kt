@@ -163,6 +163,21 @@ class ChatPreferences(
         }
     }
 
+    fun threadDraft(threadId: String): String =
+        prefs.getString(threadDraftKey(threadId), null).orEmpty()
+
+    fun saveThreadDraft(threadId: String, text: String) {
+        val key = threadDraftKey(threadId)
+        if (text.isEmpty()) {
+            if (prefs.contains(key)) {
+                prefs.edit().remove(key).apply()
+            }
+            return
+        }
+        if (prefs.getString(key, null) == text) return
+        prefs.edit().putString(key, text).apply()
+    }
+
     companion object {
         const val NAME = "openmaus.chat-preferences"
         const val FILE = "$NAME.xml"
@@ -189,6 +204,9 @@ class ChatPreferences(
 
         private fun threadKey(connectionId: String, botId: String): String =
             "thread.last-opened.${connectionId.length}:$connectionId$botId"
+
+        private fun threadDraftKey(threadId: String): String =
+            "thread.draft.$threadId"
 
         private fun destinationKey(connectionId: String): String =
             "share.last-destination.$connectionId"
