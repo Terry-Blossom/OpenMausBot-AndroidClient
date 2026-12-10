@@ -396,7 +396,8 @@ fun RosterScreen(navigator: CompanionNavigator) {
                     }
 
                     // General rooms (e.g. Everyone) directly below pinned tiles.
-                    val generalChannels = (state.unsectionedChannels + state.botChats).mapNotNull { summariesById[it.id] }
+                    // Per-department chats are removed (matching PC): all non-DM rooms live here.
+                    val generalChannels = (state.rooms.filter { it.dm != true } + state.botChats).mapNotNull { summariesById[it.id] }
                     val hasEveryone = state.rooms.any { it.isEveryoneRoom() }
                     val visibleBotIds = state.bots.filter { it.hidden != true }.map { it.id }
                     if (!hasEveryone && visibleBotIds.size >= 2) {
@@ -443,10 +444,9 @@ fun RosterScreen(navigator: CompanionNavigator) {
                     }
                     items(generalChannels, key = { "general-room-${it.id}" }) { row(it) }
 
-                    // Desktop sidebar sections (departments): header, then section rooms, then section bots.
+                    // Desktop sidebar sections (departments): header, then section chiefs and bots (no per-department channels).
                     state.sidebarSections.forEach { section ->
-                        val inSection = section.channels.mapNotNull { summariesById[it.id] } +
-                            section.chiefs.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] } +
+                        val inSection = section.chiefs.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] } +
                             section.bots.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] }
                         if (inSection.isNotEmpty()) {
                             val collapsed = section.id in collapsedSections
@@ -1184,6 +1184,7 @@ private fun PinnedBotTile(
             style = MaterialTheme.typography.labelMedium.copy(
                 fontSize = if (bot.name.length >= 7) 10.5.sp else 11.5.sp,
                 lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
             ),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,

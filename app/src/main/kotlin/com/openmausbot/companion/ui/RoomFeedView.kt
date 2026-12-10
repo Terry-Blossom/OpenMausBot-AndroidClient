@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,9 +100,47 @@ internal fun RoomFeedView(
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(entries.size) {
-        if (entries.isNotEmpty()) {
-            listState.scrollToItem(entries.lastIndex)
+    var settled by remember(room.id) { mutableStateOf(false) }
+    var autoFollow by remember(room.id) { mutableStateOf(true) }
+    var programmaticScroll by remember(room.id) { mutableStateOf(false) }
+
+    LaunchedEffect(room.id, entries.size) {
+        if (entries.isEmpty()) return@LaunchedEffect
+        if (!settled) {
+            programmaticScroll = true
+            try {
+                listState.scrollToItem(entries.lastIndex)
+            } finally {
+                programmaticScroll = false
+            }
+            settled = true
+            autoFollow = true
+        } else if (ScrollFollowPolicy.shouldScrollOnUpdate(settled, autoFollow, entries.size)) {
+            programmaticScroll = true
+            try {
+                listState.scrollToItem(entries.lastIndex)
+            } finally {
+                programmaticScroll = false
+            }
+        }
+    }
+
+    LaunchedEffect(room.id, settled) {
+        if (!settled) return@LaunchedEffect
+        snapshotFlow {
+            Triple(
+                listState.canScrollForward,
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+                listState.layoutInfo.totalItemsCount,
+            )
+        }.collect { (canScrollForward, lastVisibleIndex, totalItemsCount) ->
+            if (!programmaticScroll && totalItemsCount > 0) {
+                autoFollow = ScrollFollowPolicy.shouldAutoFollowScroll(
+                    canScrollForward = canScrollForward,
+                    lastVisibleItemIndex = lastVisibleIndex,
+                    totalItemsCount = totalItemsCount,
+                )
+            }
         }
     }
 

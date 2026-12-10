@@ -725,3 +725,27 @@ object ComposerAccessories {
         else -> ComposerAccessory.NONE
     }
 }
+
+/**
+ * Auto-follow rules for transcript and room-feed lists: follow new messages and
+ * streaming deltas while the user is near the bottom, and never yank them back
+ * down when they scrolled up to read history.
+ */
+object ScrollFollowPolicy {
+    fun shouldAutoFollowScroll(
+        canScrollForward: Boolean,
+        lastVisibleItemIndex: Int?,
+        totalItemsCount: Int,
+    ): Boolean {
+        if (totalItemsCount <= 0) return true
+        if (!canScrollForward) return true
+        val lastVisible = lastVisibleItemIndex ?: return false
+        return lastVisible >= totalItemsCount - 2
+    }
+
+    fun shouldScrollOnUpdate(
+        settled: Boolean,
+        autoFollow: Boolean,
+        itemCount: Int,
+    ): Boolean = settled && autoFollow && itemCount > 0
+}

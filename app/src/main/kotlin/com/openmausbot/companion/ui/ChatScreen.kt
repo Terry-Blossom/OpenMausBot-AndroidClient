@@ -74,6 +74,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -110,6 +111,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -668,14 +670,56 @@ private fun LoadedChat(
     // A conversation grows from the bottom: opening a chat starts on the newest
     // message rather than the oldest.
     var settled by remember(threadId) { mutableStateOf(false) }
+    var autoFollow by remember(threadId) { mutableStateOf(true) }
+    var programmaticScroll by remember(threadId) { mutableStateOf(false) }
+    var scrollToBottomTrigger by remember(threadId) { mutableIntStateOf(0) }
+
     LaunchedEffect(threadId, itemCount) {
         if (settled || itemCount == 0) return@LaunchedEffect
-        listState.scrollToItem(itemCount - 1)
+        programmaticScroll = true
+        try {
+            listState.scrollToItem(itemCount - 1)
+        } finally {
+            programmaticScroll = false
+        }
         settled = true
+        autoFollow = true
+    }
+    LaunchedEffect(threadId, settled) {
+        if (!settled) return@LaunchedEffect
+        snapshotFlow {
+            Triple(
+                listState.canScrollForward,
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+                listState.layoutInfo.totalItemsCount,
+            )
+        }.collect { (canScrollForward, lastVisibleIndex, totalItemsCount) ->
+            if (!programmaticScroll && totalItemsCount > 0) {
+                autoFollow = ScrollFollowPolicy.shouldAutoFollowScroll(
+                    canScrollForward = canScrollForward,
+                    lastVisibleItemIndex = lastVisibleIndex,
+                    totalItemsCount = totalItemsCount,
+                )
+            }
+        }
+    }
+    LaunchedEffect(threadId, scrollToBottomTrigger) {
+        if (scrollToBottomTrigger <= 0 || itemCount == 0) return@LaunchedEffect
+        programmaticScroll = true
+        try {
+            listState.animateScrollToItem(itemCount - 1)
+        } finally {
+            programmaticScroll = false
+        }
     }
     LaunchedEffect(threadId, transcript.lastOrNull()?.id) {
-        if (!settled || itemCount == 0) return@LaunchedEffect
-        listState.animateScrollToItem(itemCount - 1)
+        if (!ScrollFollowPolicy.shouldScrollOnUpdate(settled, autoFollow, itemCount)) return@LaunchedEffect
+        programmaticScroll = true
+        try {
+            listState.animateScrollToItem(itemCount - 1)
+        } finally {
+            programmaticScroll = false
+        }
     }
     // Auto-load older history when scrolled near the top. Gated on settled so
     // the initial scroll-to-bottom on open does not trigger a spurious fetch.
@@ -693,8 +737,13 @@ private fun LoadedChat(
     // with no text at all, and a row nobody scrolls to is a row nobody is told
     // about.
     LaunchedEffect(threadId, tail, liveText?.length ?: 0) {
-        if (liveCount == 0 || itemCount == 0) return@LaunchedEffect
-        listState.scrollToItem(itemCount - 1)
+        if (liveCount == 0 || !ScrollFollowPolicy.shouldScrollOnUpdate(settled, autoFollow, itemCount)) return@LaunchedEffect
+        programmaticScroll = true
+        try {
+            listState.scrollToItem(itemCount - 1)
+        } finally {
+            programmaticScroll = false
+        }
     }
     // Jumping to a search hit or notification in a room opens the thread directly.
     LaunchedEffect(focusedMessageId) {
@@ -829,6 +878,8 @@ private fun LoadedChat(
             return
         }
         if (text.isEmpty() || sendingMessage) return
+        autoFollow = true
+        scrollToBottomTrigger++
         composer.onSend()
         // Clearing the draft closes the HUD through the rule above, which is
         // how iOS's `showCommandHUD = false` on submit happens as well.
@@ -1229,7 +1280,7 @@ private fun LoadedChat(
                     .align(Alignment.CenterHorizontally)
                     .widthIn(max = CHAT_CONTENT_MAX_WIDTH),
                 name = chat.name,
-                draft = draft,
+                draftValue = composer.value,
                 accessory = ComposerAccessories.accessory(
                     hudOpen = hudOpen,
                     draft = draft,
@@ -1288,9 +1339,9 @@ private fun LoadedChat(
                     if (!showingPlus) focusManager.clearFocus()
                     showingPlus = !showingPlus
                 },
-                onDraftChange = { next ->
+                onDraftValueChange = { next ->
                     if (dictationLocked) return@Composer
-                    composer.onTypedChange(next)
+                    composer.onValueChange(next)
                     publishFrom(composer)
                 },
                 onToggleDictation = {
@@ -2062,7 +2113,7 @@ private fun ChatActionIcon(id: ChatActionId, tint: Color) {
 private fun Composer(
     modifier: Modifier = Modifier,
     name: String,
-    draft: String,
+    draftValue: TextFieldValue,
     accessory: ComposerAccessory,
     commands: List<SlashCommand>,
     plusOpen: Boolean,
@@ -2070,7 +2121,7 @@ private fun Composer(
     dictationLocked: Boolean,
     dictationError: String?,
     onTogglePlus: () -> Unit,
-    onDraftChange: (String) -> Unit,
+    onDraftValueChange: (TextFieldValue) -> Unit,
     onToggleDictation: () -> Unit,
     onSend: () -> Unit,
     /** The voice button while the field is empty; null where the chat has no voice. */
@@ -2099,6 +2150,7 @@ private fun Composer(
      * action then keeps the send rules instead of becoming an interrupt. */
     onInterrupt: (() -> Unit)? = null,
 ) {
+    val draft = draftValue.text
     // Busy outranks everything while a turn can be stopped: the round action
     // is the stop, and send is off — a mid-turn send would only earn a 409.
     val interrupt = busy && onInterrupt != null
@@ -2220,6 +2272,7 @@ private fun Composer(
         ) {
             TouchTarget(
                 onClick = onTogglePlus,
+                modifier = Modifier.focusProperties { canFocus = false },
                 size = COMPOSER_HEIGHT,
                 contentDescription = if (plusOpen) "Close" else "More",
             ) {
@@ -2264,8 +2317,8 @@ private fun Composer(
                     )
                 }
                 BasicTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
+                    value = draftValue,
+                    onValueChange = onDraftValueChange,
                     // Partials rebuild from a frozen base; prevent competing
                     // edits without dimming the text.
                     readOnly = dictationLocked,
@@ -2309,6 +2362,7 @@ private fun Composer(
 
             TouchTarget(
                 onClick = onToggleDictation,
+                modifier = Modifier.focusProperties { canFocus = false },
                 size = COMPOSER_HEIGHT,
                 contentDescription = if (dictationListening) "Stop dictation" else "Start dictation",
             ) {
@@ -2349,6 +2403,7 @@ private fun Composer(
                         else -> onSend()
                     }
                 },
+                modifier = Modifier.focusProperties { canFocus = false },
                 enabled = interrupt || voice || canSend,
                 size = COMPOSER_HEIGHT,
             ) {

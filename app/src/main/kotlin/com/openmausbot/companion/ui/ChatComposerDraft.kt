@@ -4,6 +4,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.openmausbot.companion.core.Dictation
 import com.openmausbot.companion.core.DraftProvenance
 
@@ -31,6 +33,14 @@ class ChatComposerDraft(
         private set
 
     /**
+     * Full [TextFieldValue] (text + selection + composition) for `BasicTextField`,
+     * kept in sync with [text] so cursor/selection and IME composition survive
+     * recompositions and DPAD/arrow-key navigation.
+     */
+    var value: TextFieldValue by mutableStateOf(TextFieldValue())
+        private set
+
+    /**
      * Typed-only half. The sole value [saver] may write into SavedStateRegistry.
      * Not a peer of [text] for the screen to choose between — production reads
      * it only through the saver.
@@ -48,6 +58,7 @@ class ChatComposerDraft(
         val held = holder.get(chatId)
         val seeded = Dictation.seedVolatileDraft(held?.volatile, initialSaveable)
         text = seeded.text
+        value = TextFieldValue(text = seeded.text, selection = TextRange(seeded.text.length))
         contaminated = seeded.contaminated
         // Prefer the holder's snapshot when present (Computer return); otherwise
         // the saveable half restored after Activity recreation.
@@ -61,9 +72,33 @@ class ChatComposerDraft(
 
     fun publish(next: String, nextProvenance: DraftProvenance) {
         text = next
+        if (value.text != next || value.composition != null) {
+            value = TextFieldValue(text = next, selection = TextRange(next.length))
+        }
         saveableValue = nextProvenance.typedSnapshot
         contaminated = nextProvenance.contaminated
         holder.put(chatId, next, nextProvenance)
+    }
+
+    /**
+     * Composer `BasicTextField(value = composer.value, onValueChange = ...)`.
+     * Preserves selection and IME composition across cursor moves and edits,
+     * and only updates [holder] / [provenance] when [next.text] actually changes.
+     */
+    fun onValueChange(next: TextFieldValue) {
+        value = next
+        val nextText = next.text
+        if (nextText != text) {
+            val nextProvenance = if (nextText.isEmpty()) {
+                Dictation.afterClear()
+            } else {
+                Dictation.afterTypedEdit(provenance, nextText)
+            }
+            text = nextText
+            saveableValue = nextProvenance.typedSnapshot
+            contaminated = nextProvenance.contaminated
+            holder.put(chatId, nextText, nextProvenance)
+        }
     }
 
     /**

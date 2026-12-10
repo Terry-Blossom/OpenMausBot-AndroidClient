@@ -721,3 +721,60 @@ class ComposerModeRulesTest {
         )
     }
 }
+
+class ScrollFollowPolicyTest {
+    @Test
+    fun `follows when at the bottom or list cannot scroll forward`() {
+        assertTrue(
+            ScrollFollowPolicy.shouldAutoFollowScroll(
+                canScrollForward = false,
+                lastVisibleItemIndex = 9,
+                totalItemsCount = 10,
+            ),
+        )
+        assertTrue(
+            ScrollFollowPolicy.shouldAutoFollowScroll(
+                canScrollForward = false,
+                lastVisibleItemIndex = null,
+                totalItemsCount = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun `follows when a single new item is appended just below the viewport`() {
+        assertTrue(
+            ScrollFollowPolicy.shouldAutoFollowScroll(
+                canScrollForward = true,
+                lastVisibleItemIndex = 9,
+                totalItemsCount = 11,
+            ),
+        )
+    }
+
+    @Test
+    fun `stops following when the user scrolls up into history`() {
+        assertFalse(
+            ScrollFollowPolicy.shouldAutoFollowScroll(
+                canScrollForward = true,
+                lastVisibleItemIndex = 7,
+                totalItemsCount = 11,
+            ),
+        )
+        assertFalse(
+            ScrollFollowPolicy.shouldAutoFollowScroll(
+                canScrollForward = true,
+                lastVisibleItemIndex = null,
+                totalItemsCount = 11,
+            ),
+        )
+    }
+
+    @Test
+    fun `update scroll requires settled, autoFollow, and non-empty items`() {
+        assertTrue(ScrollFollowPolicy.shouldScrollOnUpdate(settled = true, autoFollow = true, itemCount = 5))
+        assertFalse(ScrollFollowPolicy.shouldScrollOnUpdate(settled = false, autoFollow = true, itemCount = 5))
+        assertFalse(ScrollFollowPolicy.shouldScrollOnUpdate(settled = true, autoFollow = false, itemCount = 5))
+        assertFalse(ScrollFollowPolicy.shouldScrollOnUpdate(settled = true, autoFollow = true, itemCount = 0))
+    }
+}

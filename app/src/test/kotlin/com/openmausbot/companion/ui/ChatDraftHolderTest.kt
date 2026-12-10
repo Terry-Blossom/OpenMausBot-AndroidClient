@@ -1,6 +1,8 @@
 package com.openmausbot.companion.ui
 
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.Dictation
 import kotlin.test.Test
@@ -269,5 +271,34 @@ class ChatDraftHolderTest {
         assertEquals("", empty.saveableValue)
         assertFalse(empty.contaminated)
         assertNull(holder.get("bot-absent"))
+    }
+
+    @Test
+    fun textFieldValuePreservesSelectionAndCompositionAcrossCursorMoves() {
+        val holder = ChatDraftHolder()
+        val composer = ChatComposerDraft("bot-cursor", holder, initialSaveable = "")
+
+        val typed = TextFieldValue(
+            text = "hello world",
+            selection = TextRange(11),
+            composition = TextRange(6, 11),
+        )
+        composer.onValueChange(typed)
+        assertEquals("hello world", composer.text)
+        assertEquals(TextRange(11), composer.value.selection)
+        assertEquals(TextRange(6, 11), composer.value.composition)
+
+        // Arrow-key / DPAD cursor move within the same text must keep exact selection.
+        val moved = typed.copy(selection = TextRange(5))
+        composer.onValueChange(moved)
+        assertEquals("hello world", composer.text)
+        assertEquals(TextRange(5), composer.value.selection)
+        assertEquals(TextRange(6, 11), composer.value.composition)
+
+        // Programmatic clear resets value and selection to 0.
+        composer.onSend()
+        assertEquals("", composer.text)
+        assertEquals(TextRange.Zero, composer.value.selection)
+        assertNull(composer.value.composition)
     }
 }
