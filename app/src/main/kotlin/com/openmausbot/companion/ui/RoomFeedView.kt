@@ -58,7 +58,7 @@ import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.RoomThreadSpeaker
 import com.openmausbot.companion.core.RoomThreadSummary
-import com.openmausbot.companion.core.displayTitle
+import com.openmausbot.companion.core.localizedTitle
 
 /**
  * PC-aligned thread feed view for rooms (including "Everyone" / "全員").
@@ -310,7 +310,7 @@ private fun RoomFeedThreadCard(
         it.isNotBlank() && it != first?.text?.lineSequence()?.firstOrNull()?.trim()
     }
     val bodyText = first?.text?.trim().orEmpty().ifEmpty {
-        item.task?.displayTitle?.takeIf { it.isNotBlank() }
+        item.task?.localizedTitle(isJa)?.takeIf { it.isNotBlank() }
             ?: if (isJa) "添付ファイル" else "Attachment"
     }
 

@@ -53,9 +53,10 @@ class AttachmentRulesTest {
     }
 
     @Test
-    fun `a running turn takes send off the table`() {
-        assertFalse(AttachmentImportRules.canSend("hi", 0, preparing = false, sending = false, busy = true))
-        assertFalse(AttachmentImportRules.canSend("", 1, preparing = false, sending = false, busy = true))
+    fun `sending remains available even while busy when there is input`() {
+        assertTrue(AttachmentImportRules.canSend("hi", 0, preparing = false, sending = false, busy = true))
+        assertTrue(AttachmentImportRules.canSend("", 1, preparing = false, sending = false, busy = true))
+        assertFalse(AttachmentImportRules.canSend("", 0, preparing = false, sending = false, busy = true))
         assertTrue(AttachmentImportRules.canSend("hi", 0, preparing = false, sending = false, busy = false))
     }
 

@@ -513,17 +513,17 @@ object Reactions {
             .sortedBy { it.emoji }
 }
 
-/** What the round action at the composer's end does. Busy outranks everything:
- * while the turn runs the button stops it; otherwise it sends when there is
- * something to send and idles when there is not. */
+/** What the round action at the composer's end does. Non-empty input
+ * sends even while busy (steering or queuing on the server); otherwise
+ * a running stoppable turn interrupts, and an empty idle composer idles. */
 enum class ComposerMode { INTERRUPT, SEND, IDLE }
 
 object ComposerModeRules {
     /**
-     * [busy] is read first on purpose: a send offered mid-turn would only earn
-     * a 409, so the composer offers the stop instead. [canInterrupt] is false
-     * where no turn can be stopped (a room whose busy bot is unknown), in
-     * which case the composer falls back to the send rules.
+     * Sendable input takes precedence over [busy]: when text or attachments are
+     * present and nothing is in flight, the composer offers Send (which steers
+     * or queues on the server). Otherwise, if [busy] and [canInterrupt], it
+     * offers Interrupt; otherwise Idle.
      */
     fun mode(
         busy: Boolean,
@@ -533,8 +533,8 @@ object ComposerModeRules {
         preparing: Boolean,
         sending: Boolean,
     ): ComposerMode = when {
-        busy && canInterrupt -> ComposerMode.INTERRUPT
         AttachmentImportRules.canSend(draft, attached, preparing, sending) -> ComposerMode.SEND
+        busy && canInterrupt -> ComposerMode.INTERRUPT
         else -> ComposerMode.IDLE
     }
 }

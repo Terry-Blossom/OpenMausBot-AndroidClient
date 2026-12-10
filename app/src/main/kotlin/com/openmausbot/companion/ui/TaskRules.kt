@@ -6,7 +6,7 @@ import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.demandsAttention
 import com.openmausbot.companion.core.isClosed
 import com.openmausbot.companion.core.isArchived
-import com.openmausbot.companion.core.displayTitle
+import com.openmausbot.companion.core.localizedTitle
 import com.openmausbot.companion.core.listedThreads
 import com.openmausbot.companion.core.threadGroups
 
@@ -75,7 +75,7 @@ object TaskRules {
         is Chat.RoomChat -> listedThreads(chat.room.tasks.orEmpty())
     }
 
-    fun title(task: BotTask): String = task.displayTitle
+    fun title(task: BotTask, isJa: Boolean = false): String = task.localizedTitle(isJa)
 
     fun isCurrent(task: BotTask, bot: Bot): Boolean = task.threadId == bot.threadId
 

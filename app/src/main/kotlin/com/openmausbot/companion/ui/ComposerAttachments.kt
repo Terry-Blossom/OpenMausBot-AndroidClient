@@ -89,7 +89,7 @@ object AttachmentImportRules {
 
     /** `canSend` in the Swift: text or an attachment, and nothing in flight. */
     fun canSend(draft: String, attached: Int, preparing: Boolean, sending: Boolean, busy: Boolean = false): Boolean =
-        (draft.isNotBlank() || attached > 0) && !preparing && !sending && !busy
+        (draft.isNotBlank() || attached > 0) && !preparing && !sending
 
     /** `ByteCountFormatter` with `.file`: KB/MB with one decimal, bytes below a kilobyte. */
     fun formatBytes(bytes: Long): String = when {

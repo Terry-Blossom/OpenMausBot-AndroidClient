@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.CompanionState
-import com.openmausbot.companion.core.displayTitle
+import com.openmausbot.companion.core.localizedTitle
 
 /** One thread that needs the person, from any bot in the fleet. */
 @Immutable
@@ -102,9 +102,11 @@ internal fun AttentionRow(entry: AttentionEntry, onOpen: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
+            com.openmausbot.companion.storage.AppLanguage.JA
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = entry.task.displayTitle,
+                text = entry.task.localizedTitle(isJa),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (entry.task.unread == true) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (entry.task.activity == "waiting-on-you") {
@@ -115,8 +117,6 @@ internal fun AttentionRow(entry: AttentionEntry, onOpen: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val isJa = LocalCompanion.current.chatPreferences.language.collectAsState().value ==
-                com.openmausbot.companion.storage.AppLanguage.JA
             Text(
                 text = "${entry.botName} · ${entry.statusLine(isJa)}",
                 style = MaterialTheme.typography.bodySmall,

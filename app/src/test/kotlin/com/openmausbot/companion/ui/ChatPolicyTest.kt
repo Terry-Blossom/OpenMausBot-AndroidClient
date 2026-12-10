@@ -670,14 +670,22 @@ class MessageActionsTest {
  */
 class ComposerModeRulesTest {
     @Test
-    fun `busy with a stoppable turn interrupts, draft or not`() {
+    fun `busy with input sends, and busy without input interrupts`() {
         assertEquals(
-            ComposerMode.INTERRUPT,
+            ComposerMode.SEND,
             ComposerModeRules.mode(busy = true, canInterrupt = true, draft = "hi", attached = 0, preparing = false, sending = false),
+        )
+        assertEquals(
+            ComposerMode.SEND,
+            ComposerModeRules.mode(busy = true, canInterrupt = true, draft = "", attached = 1, preparing = false, sending = false),
         )
         assertEquals(
             ComposerMode.INTERRUPT,
             ComposerModeRules.mode(busy = true, canInterrupt = true, draft = "", attached = 0, preparing = false, sending = false),
+        )
+        assertEquals(
+            ComposerMode.INTERRUPT,
+            ComposerModeRules.mode(busy = true, canInterrupt = true, draft = "  ", attached = 0, preparing = false, sending = false),
         )
     }
 

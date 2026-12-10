@@ -291,6 +291,16 @@ class ThreadNavigationTest {
     }
 
     @Test
+    fun localizedTitleTranslatesMainThreadInJapanese() {
+        assertEquals("メイン", task("m", "Main").localizedTitle(isJa = true))
+        assertEquals("メイン", task("m", "main").localizedTitle(isJa = true))
+        assertEquals("メイン", task("m", " MAIN ").localizedTitle(isJa = true))
+        assertEquals("Main", task("m", "Main").localizedTitle(isJa = false))
+        assertEquals("main", task("m", "main").localizedTitle(isJa = false))
+        assertEquals("Alpha", task("a", "Alpha").localizedTitle(isJa = true))
+    }
+
+    @Test
     fun unreadBadgeCountsVisibleConversationsWithLegacyAggregateFallback() {
         val modern = bot.copy(unread = true, tasks = listOf(task("a").copy(unread = true),
             task("b").copy(unread = true), task("run").copy(unread = true, routineRunId = "internal")))

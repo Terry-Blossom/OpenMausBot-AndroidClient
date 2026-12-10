@@ -8,6 +8,11 @@ data class BotThreadGroup(val project: BotProject?, val tasks: List<BotTask>) {
 val BotTask.displayTitle: String
     get() = title.trim().ifEmpty { "Untitled thread" }
 
+fun BotTask.localizedTitle(isJa: Boolean): String = when {
+    isJa && displayTitle.equals("Main", ignoreCase = true) -> "メイン"
+    else -> displayTitle
+}
+
 /** The thread's own turn is running — the desktop's isWorking exactly.
  * A run counts as work here exactly as its row labels it Working. */
 val BotTask.isWorking: Boolean

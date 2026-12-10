@@ -142,6 +142,7 @@ import com.openmausbot.companion.core.QueuedSend
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
 import com.openmausbot.companion.core.forTask
+import com.openmausbot.companion.core.localizedTitle
 import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.transcriptRows
 import com.openmausbot.companion.core.visibleTasks
@@ -851,10 +852,6 @@ private fun LoadedChat(
         // Cancels an in-flight permission prompt before it can open the
         // microphone after the message has already been sent.
         dictation.stop()
-        // The turn belongs to the interrupt button now: nothing sends into a
-        // running DM turn — no 409, no half-sent retry. Rooms stay sendable:
-        // one busy member does not block the whole channel.
-        if (chat is Chat.BotChat && chat.busy) return
         val text = (explicitText ?: draft).trim()
         // With attachments waiting, the message is the attachments plus
         // whatever was typed; the draft is cleared only once they are sent.
@@ -1186,7 +1183,7 @@ private fun LoadedChat(
                         item(key = LIVE_BUBBLE_KEY) {
                             if (tail == TranscriptTail.WORKING) {
                                 val activeBot = (chat as? Chat.BotChat)?.bot
-                                val activeTaskTitle = activeBot?.tasks?.firstOrNull { it.threadId == chat.threadId }?.title
+                                val activeTaskTitle = activeBot?.tasks?.firstOrNull { it.threadId == chat.threadId }?.localizedTitle(isJa)
                                 WorkingBubble(
                                     name = chat.name,
                                     color = chat.color,
@@ -1916,8 +1913,8 @@ private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
             if (botChat.threadId != botChat.bot.threadId) {
                 botChat.bot.tasks.orEmpty()
                     .firstOrNull { it.threadId == botChat.threadId }
-                    ?.title
-                    ?.takeIf { it.isNotBlank() }
+                    ?.takeIf { it.title.isNotBlank() }
+                    ?.localizedTitle(isJa)
             } else {
                 null
             }
@@ -2020,7 +2017,7 @@ private fun BrowserTabStrip(
                         BotStatusBadge(status = tabStatus, size = 7.dp)
                     }
                     Text(
-                        text = tab.title.ifBlank { LocalAppStrings.current.mainLabel },
+                        text = if (tab.title.isBlank()) LocalAppStrings.current.mainLabel else tab.localizedTitle(LocalAppStrings.current.isJa),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                         ),
@@ -2162,7 +2159,7 @@ private fun TabOverviewOverlay(
                                 BotStatusBadge(status = cardStatus, size = 8.dp)
                             }
                             Text(
-                                text = tab.title.ifBlank { LocalAppStrings.current.mainLabel },
+                                text = if (tab.title.isBlank()) LocalAppStrings.current.mainLabel else tab.localizedTitle(isJa),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -2384,10 +2381,10 @@ private fun Composer(
     onInterrupt: (() -> Unit)? = null,
 ) {
     val draft = draftValue.text
-    // Busy outranks everything while a turn can be stopped: the round action
-    // is the stop, and send is off — a mid-turn send would only earn a 409.
-    val interrupt = busy && onInterrupt != null
-    val canSend = AttachmentImportRules.canSend(draft, attachments.size, preparing, sending, busy = interrupt)
+    // Sendable input takes precedence over busy (steering or queuing on the
+    // server); interrupt only shows when empty & busy & stoppable.
+    val canSend = AttachmentImportRules.canSend(draft, attachments.size, preparing, sending)
+    val interrupt = !canSend && busy && onInterrupt != null
     val inFlight = preparing || sending
     // Held as the state rather than unwrapped with `by`: read inside the layer
     // block, the turn is a new frame, not a new composition of the composer.

@@ -101,6 +101,7 @@ import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.chat
 import com.openmausbot.companion.core.chatSummaries
 import com.openmausbot.companion.core.forTask
+import com.openmausbot.companion.core.localizedTitle
 import com.openmausbot.companion.storage.AppLanguage
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -321,7 +322,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = task.title.takeIf { it.isNotBlank() } ?: strings.untitledLabel,
+                                text = if (task.title.isBlank()) strings.untitledLabel else task.localizedTitle(strings.isJa),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,

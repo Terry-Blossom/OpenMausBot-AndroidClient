@@ -413,7 +413,7 @@ private fun UpdateRow(
         ) {
             Text(update.chat.name, style = MaterialTheme.typography.titleSmall)
             Text(
-                text = update.chat.threadTitle,
+                text = update.chat.threadTitle(LocalAppStrings.current.isJa),
                 style = MaterialTheme.typography.labelMedium,
                 color = secondaryTint,
                 maxLines = 1,

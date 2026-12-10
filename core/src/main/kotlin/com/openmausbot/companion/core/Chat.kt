@@ -18,10 +18,14 @@ sealed class Chat {
         }
 
     val threadTitle: String
-        get() = when (this) {
-            is BotChat -> bot.tasks?.firstOrNull { it.threadId == threadId }?.displayTitle ?: "Untitled thread"
-            is RoomChat -> room.tasks?.firstOrNull { it.threadId == threadId }?.displayTitle ?: "Conversation"
-        }
+        get() = threadTitle(isJa = false)
+
+    fun threadTitle(isJa: Boolean): String = when (this) {
+        is BotChat -> bot.tasks?.firstOrNull { it.threadId == threadId }?.localizedTitle(isJa)
+            ?: if (isJa) "無題のスレッド" else "Untitled thread"
+        is RoomChat -> room.tasks?.firstOrNull { it.threadId == threadId }?.localizedTitle(isJa)
+            ?: if (isJa) "会話" else "Conversation"
+    }
 
     /** Older desktops omit room tasks, so don't expose routes they do not support. */
     val supportsTasks: Boolean
