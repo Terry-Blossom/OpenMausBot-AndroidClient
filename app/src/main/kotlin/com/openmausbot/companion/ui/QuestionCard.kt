@@ -60,7 +60,12 @@ import kotlinx.coroutines.launch
  * byte-for-byte the one the Mac would have sent.
  */
 @Composable
-internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
+internal fun QuestionCardView(
+    chat: Chat,
+    message: Message,
+    haptics: Haptics,
+    textSelectable: Boolean = false,
+) {
     val card = message.card ?: return
     val questions = card.questions
     if (questions.isEmpty()) return
@@ -244,15 +249,17 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
             }
         }
 
-        SelectionContainer {
-            Text(
-                text = if (current.optional == true) {
-                    "${current.question} ${if (isJa) "(任意)" else "(optional)"}"
-                } else {
-                    current.question
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        val questionText = if (current.optional == true) {
+            "${current.question} ${if (isJa) "(任意)" else "(optional)"}"
+        } else {
+            current.question
+        }
+        if (textSelectable) {
+            SelectionContainer {
+                Text(text = questionText, style = MaterialTheme.typography.bodyMedium)
+            }
+        } else {
+            Text(text = questionText, style = MaterialTheme.typography.bodyMedium)
         }
 
         if (settled) {
@@ -274,7 +281,15 @@ internal fun QuestionCardView(chat: Chat, message: Message, haptics: Haptics) {
                     tint = secondaryTint,
                     modifier = Modifier.size(16.dp),
                 )
-                SelectionContainer {
+                if (textSelectable) {
+                    SelectionContainer {
+                        Text(
+                            settledText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryTint,
+                        )
+                    }
+                } else {
                     Text(
                         settledText,
                         style = MaterialTheme.typography.bodyMedium,

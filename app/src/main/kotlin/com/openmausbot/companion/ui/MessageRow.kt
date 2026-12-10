@@ -695,7 +695,7 @@ private fun MessageContent(
         // A structured ask draws its own card: its answers are the model's
         // questions, not an allow/deny a tap could stand for.
         Message.Kind.OPTIONS -> if (QuestionCardRules.drawsQuestionCard(message)) {
-            QuestionCardView(chat, message, haptics)
+            QuestionCardView(chat, message, haptics, textSelectable)
         } else {
             CardView(chat, message, haptics, textSelectable)
         }
