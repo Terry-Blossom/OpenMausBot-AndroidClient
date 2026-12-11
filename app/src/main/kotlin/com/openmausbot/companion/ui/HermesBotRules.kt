@@ -56,21 +56,31 @@ object HermesBotRules {
     fun profilePatch(): BotProfilePatch = BotProfilePatch(name = NAME, title = TITLE)
 
     fun missingMessage(isJa: Boolean): String = if (isJa) MISSING_JA else MISSING_EN
+
+    /**
+     * An empty catalog means Hermes is not installed. A catalog fetch that stored
+     * a new error keeps that error, so a network failure is not reported as
+     * "Hermes is not on this computer".
+     */
+    fun messageWhenAbsent(errorBefore: String?, errorAfter: String?, isJa: Boolean): String =
+        if (errorAfter != null && errorAfter != errorBefore) errorAfter else missingMessage(isJa)
 }
 
 /**
  * Open Hermes-bot on the paired computer.
  *
  * Returns null when Hermes is absent or [Session.createBot] fails, and in both
- * cases leaves [Session.actionError] as the message to show. A profile or model
+ * cases leaves [Session.actionError] as the message to show. A failed catalog
+ * fetch keeps its own error instead of the missing-Hermes message. A profile or model
  * update that fails still returns a bot so the chat opens; a failed [Session.updateModel]
  * keeps the error it stored. The returned bot is the model update when that call
  * succeeded, and otherwise the bot from create (or the existing bot).
  */
 internal suspend fun openHermesBot(session: Session, isJa: Boolean): Bot? {
+    val errorBefore = session.actionError
     val hermes = HermesBotRules.selectInstance(session.modelInstances())
     if (hermes == null) {
-        session.actionError = HermesBotRules.missingMessage(isJa)
+        session.actionError = HermesBotRules.messageWhenAbsent(errorBefore, session.actionError, isJa)
         return null
     }
     val selection = HermesBotRules.selection(hermes)

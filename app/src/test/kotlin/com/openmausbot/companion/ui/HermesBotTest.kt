@@ -86,6 +86,26 @@ class HermesBotTest {
     }
 
     @Test
+    fun `a catalog failure keeps its error and an empty catalog says Hermes is missing`() {
+        assertEquals(
+            "offline",
+            HermesBotRules.messageWhenAbsent(errorBefore = null, errorAfter = "offline", isJa = true),
+        )
+        assertEquals(
+            HermesBotRules.MISSING_JA,
+            HermesBotRules.messageWhenAbsent(errorBefore = null, errorAfter = null, isJa = true),
+        )
+        assertEquals(
+            HermesBotRules.MISSING_EN,
+            HermesBotRules.messageWhenAbsent(errorBefore = "older", errorAfter = "older", isJa = false),
+        )
+        assertEquals(
+            HermesBotRules.MISSING_JA,
+            HermesBotRules.messageWhenAbsent(errorBefore = "older", errorAfter = null, isJa = true),
+        )
+    }
+
+    @Test
     fun `an existing bot changes instance only when it is not already that Hermes`() {
         val hermes = instance("hermes-1")
         assertFalse(HermesBotRules.needsModelUpdate(bot("a", HermesBotRules.NAME, instanceId = "hermes-1"), hermes))
