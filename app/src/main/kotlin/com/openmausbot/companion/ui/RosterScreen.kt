@@ -742,21 +742,6 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                             }
                                         }
                                     },
-                                    MenuItem(HermesBotRules.NAME, HermesIcon, enabled = !creatingBot) {
-                                        if (!creatingBot) {
-                                            creatingBot = true
-                                            scope.launch {
-                                                try {
-                                                    openHermesBot(session, isJa)?.let {
-                                                        haptics.play(TactileAction.CREATE_BOT_SUCCESS)
-                                                        navigator.open(Chat.BotChat(it))
-                                                    }
-                                                } finally {
-                                                    creatingBot = false
-                                                }
-                                            }
-                                        }
-                                    },
                                     MenuItem(strings.newGroup, Icons.Filled.Person) {
                                         haptics.play(TactileAction.START_NEW_GROUP)
                                         showingNewGroup = true
