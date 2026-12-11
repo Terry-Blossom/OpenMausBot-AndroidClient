@@ -189,7 +189,9 @@ fun RosterScreen(navigator: CompanionNavigator) {
     // Only a search has rows to filter; the unsearched roster is assembled
     // section by section below.
     val rows = remember(summaries, query, state.queuedThreadIds) {
-        rosterThreadRows(summaries, query, state.queuedThreadIds)
+        rosterThreadRows(summaries, query, state.queuedThreadIds).filter { summary ->
+            (summary.chat as? Chat.RoomChat)?.room?.isDepartmentGroupChat() != true
+        }
     }
     val approvals = remember(state) { state.pendingApprovals }
     val waiting = remember(state, approvals) { RosterLayout.waitingChats(state, approvals) }
@@ -402,9 +404,10 @@ fun RosterScreen(navigator: CompanionNavigator) {
                         }
                     }
 
-                    // General rooms (e.g. Everyone) directly below pinned tiles.
-                    // Per-department chats are removed (matching PC): all non-DM rooms live here.
-                    val generalChannels = (state.rooms.filter { it.dm != true } + state.botChats).mapNotNull { summariesById[it.id] }
+                    // Everyone, unsectioned rooms, and DMs. Department group chats stay off Home.
+                    val generalChannels = (
+                        state.rooms.filter { it.dm != true && !it.isDepartmentGroupChat() } + state.botChats
+                        ).mapNotNull { summariesById[it.id] }
                     val hasEveryone = state.rooms.any { it.isEveryoneRoom() }
                     val visibleBotIds = state.bots.filter { it.hidden != true }.map { it.id }
                     if (!hasEveryone && visibleBotIds.size >= 2) {

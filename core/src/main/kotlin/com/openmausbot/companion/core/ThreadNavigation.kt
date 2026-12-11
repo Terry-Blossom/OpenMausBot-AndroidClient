@@ -9,8 +9,26 @@ val BotTask.displayTitle: String
     get() = title.trim().ifEmpty { "Untitled thread" }
 
 fun BotTask.localizedTitle(isJa: Boolean): String = when {
-    isJa && displayTitle.equals("Main", ignoreCase = true) -> "メイン"
+    !isJa -> displayTitle
+    displayTitle.equals("Main", ignoreCase = true) -> "メイン"
+    displayTitle.equals("New thread", ignoreCase = true) -> "新しいスレッド"
+    displayTitle.equals("Untitled thread", ignoreCase = true) ||
+        displayTitle.equals("Untitled", ignoreCase = true) -> "無題"
     else -> displayTitle
+}
+
+/**
+ * Desktop `mainThread(tasks, chosenId)`. The saved [Bot.mainThreadId] when that
+ * thread is still open, else the oldest thread the person opened. [Bot.threadId]
+ * is only the last resort: [Bot.forTask] puts the open thread there.
+ */
+fun Bot.canonicalMainThreadId(): String {
+    val open = tasks.orEmpty().filter { it.routineRunId == null && it.archivedAt == null }
+    val chosen = mainThreadId?.takeIf { id -> open.any { it.threadId == id } }
+    if (chosen != null) return chosen
+    return open.filter { it.openedBy == null }.minByOrNull { it.createdAt }?.threadId
+        ?: open.minByOrNull { it.createdAt }?.threadId
+        ?: threadId
 }
 
 /** The thread's own turn is running — the desktop's isWorking exactly.

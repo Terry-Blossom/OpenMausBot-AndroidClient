@@ -575,6 +575,8 @@ data class Bot(
     val cwd: String? = null,
     val paused: Boolean? = null,
     val soul: String? = null,
+    /** Desktop main thread. [forTask] overwrites [threadId] with the open thread and leaves this. */
+    val mainThreadId: String? = null,
 )
 
 /** Project only task-local controls; the original fleet record stays profile-global. */

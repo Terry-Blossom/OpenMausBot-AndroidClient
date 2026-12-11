@@ -249,6 +249,10 @@ private val FOLDER_HEADER = 42.dp
 internal fun Room.isEveryoneRoom(): Boolean =
     name.equals("Everyone", ignoreCase = true) || name == "全員" || id == "default-group:team"
 
+/** A group filed under a department. Everyone, unsectioned rooms, and DMs stay on Home. */
+internal fun Room.isDepartmentGroupChat(): Boolean =
+    dm != true && !isEveryoneRoom() && !section.isNullOrBlank()
+
 internal fun Chat.isEveryoneRoom(): Boolean = when (this) {
     is Chat.RoomChat -> room.isEveryoneRoom()
     is Chat.BotChat -> false

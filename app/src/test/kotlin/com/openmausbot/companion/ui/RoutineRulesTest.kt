@@ -109,6 +109,34 @@ class RoutineRulesTest {
     }
 
     @Test
+    fun `japanese routine copy translates the schedule the computer and the interval`() {
+        assertEquals(
+            "新しいスケジュール",
+            RoutineRules.scheduleSummary(RoutineSchedule(RoutineSchedule.Kind.UNKNOWN), utc, en, isJa = true),
+        )
+        assertEquals("このコンピューター", RoutineRules.locationLabel(RoutineRunLocation.MAUS, isJa = true))
+        assertTrue(
+            RoutineRules.scheduleSummary(
+                RoutineSchedule.interval(15, 1_700_000_000_000L),
+                utc,
+                en,
+                isJa = true,
+            ).contains("15分ごと"),
+        )
+        assertEquals(
+            "Newer schedule",
+            RoutineRules.scheduleSummary(RoutineSchedule(RoutineSchedule.Kind.UNKNOWN), utc, en),
+        )
+        assertEquals("This computer", RoutineRules.locationLabel(RoutineRunLocation.MAUS))
+        assertEquals(
+            "Every 15 min · starting Nov 14, 2023, 10:13 PM",
+            spacesNormalized(
+                RoutineRules.scheduleSummary(RoutineSchedule.interval(15, 1_700_000_000_000L), utc, en),
+            ),
+        )
+    }
+
+    @Test
     fun `an interval schedule reads as its cadence`() {
         assertEquals(
             "Every 5 min · starting Nov 14, 2023, 10:13 PM",

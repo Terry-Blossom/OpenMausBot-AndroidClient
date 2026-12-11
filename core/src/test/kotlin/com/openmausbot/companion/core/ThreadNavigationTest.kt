@@ -301,6 +301,73 @@ class ThreadNavigationTest {
     }
 
     @Test
+    fun localizedTitleTranslatesNewAndUntitledThreadsInJapaneseOnly() {
+        assertEquals("新しいスレッド", task("n", "New thread").localizedTitle(isJa = true))
+        assertEquals("新しいスレッド", task("n", "New Thread").localizedTitle(isJa = true))
+        assertEquals("New thread", task("n", "New thread").localizedTitle(isJa = false))
+        assertEquals("New Thread", task("n", "New Thread").localizedTitle(isJa = false))
+        assertEquals("無題", task("u", "Untitled thread").localizedTitle(isJa = true))
+        assertEquals("無題", task("u", "Untitled").localizedTitle(isJa = true))
+        assertEquals("Untitled thread", task("u", "Untitled thread").localizedTitle(isJa = false))
+        assertEquals("Untitled", task("u", "Untitled").localizedTitle(isJa = false))
+    }
+
+    @Test
+    fun canonicalMainThreadIdPrefersTheSavedMainAndIgnoresTheOpenThread() {
+        val source = bot.copy(
+            threadId = "main",
+            mainThreadId = "main",
+            tasks = listOf(
+                task("selected").copy(createdAt = 3.0),
+                task("main").copy(createdAt = 2.0),
+                task("older").copy(createdAt = 1.0),
+            ),
+        )
+        val viewing = requireNotNull(source.forTask("selected"))
+        assertEquals("selected", viewing.threadId)
+        assertEquals("main", viewing.mainThreadId)
+        assertEquals("main", viewing.canonicalMainThreadId())
+        assertNotEquals(viewing.threadId, viewing.canonicalMainThreadId())
+    }
+
+    @Test
+    fun canonicalMainThreadIdFallsBackWhenTheSavedMainIsArchived() {
+        val source = bot.copy(
+            threadId = "opened",
+            mainThreadId = "gone",
+            tasks = listOf(
+                task("gone").copy(createdAt = 1.0, archivedAt = 9.0),
+                task("run").copy(createdAt = 0.5, routineRunId = "internal"),
+                task("by-bot").copy(createdAt = 2.0, openedBy = ThreadOpener("helper", "Helper")),
+                task("newer").copy(createdAt = 4.0),
+                task("oldest").copy(createdAt = 3.0),
+            ),
+        )
+        assertEquals("oldest", source.canonicalMainThreadId())
+        val viewing = requireNotNull(source.forTask("by-bot"))
+        assertEquals("by-bot", viewing.threadId)
+        assertEquals("gone", viewing.mainThreadId)
+        assertEquals("oldest", viewing.canonicalMainThreadId())
+    }
+
+    @Test
+    fun canonicalMainThreadIdDoesNotTreatTheSelectedThreadAsMain() {
+        val source = bot.copy(
+            threadId = "selected",
+            tasks = listOf(
+                task("older").copy(createdAt = 1.0),
+                task("selected").copy(createdAt = 5.0),
+            ),
+        )
+        assertNull(source.mainThreadId)
+        assertEquals("older", source.canonicalMainThreadId())
+        val viewing = requireNotNull(source.forTask("selected"))
+        assertEquals("selected", viewing.threadId)
+        assertNull(viewing.mainThreadId)
+        assertEquals("older", viewing.canonicalMainThreadId())
+    }
+
+    @Test
     fun unreadBadgeCountsVisibleConversationsWithLegacyAggregateFallback() {
         val modern = bot.copy(unread = true, tasks = listOf(task("a").copy(unread = true),
             task("b").copy(unread = true), task("run").copy(unread = true, routineRunId = "internal")))

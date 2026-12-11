@@ -127,6 +127,19 @@ class DecodingTest {
     }
 
     @Test
+    fun decodesMainThreadIdAndLeavesItNullWhenAbsent() {
+        val named = CompanionJson.decodeFromString<Bot>(
+            """{"id":"b1","threadId":"t-open","name":"Scout","mainThreadId":"t-main"}""",
+        )
+        assertEquals("t-open", named.threadId)
+        assertEquals("t-main", named.mainThreadId)
+        val absent = CompanionJson.decodeFromString<Bot>(
+            """{"id":"b1","threadId":"t-open","name":"Scout"}""",
+        )
+        assertNull(absent.mainThreadId)
+    }
+
+    @Test
     fun oneMalformedBotOrRoomDoesNotHideTheRestOfTheFleet() {
         val fleet = CompanionJson.decodeFromString<Fleet>(
             """{"bots":[

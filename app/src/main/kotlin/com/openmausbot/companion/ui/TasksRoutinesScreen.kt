@@ -382,6 +382,7 @@ private fun RoutineRow(
     val now = remember(routine.id, routine.updatedAt) { System.currentTimeMillis().toDouble() }
     val canToggle = routine.canToggle(now)
     val badge = RoutineRules.pausedBadge(routine, now)
+    val isJa = LocalAppStrings.current.isJa
     var menuOpen by remember { mutableStateOf(false) }
 
     Row(
@@ -415,7 +416,7 @@ private fun RoutineRow(
         ) {
             Text(routine.name, style = MaterialTheme.typography.titleMedium)
             Text(
-                text = RoutineRules.routineSubtitle(routine, bot?.name),
+                text = RoutineRules.routineSubtitle(routine, bot?.name, isJa = isJa),
                 style = MaterialTheme.typography.bodySmall,
                 color = secondaryTint,
                 maxLines = 2,
@@ -428,14 +429,14 @@ private fun RoutineRow(
             if (paused) {
                 Icon(
                     painter = painterResource(R.drawable.ic_pause_circle),
-                    contentDescription = it.label,
+                    contentDescription = it.shownLabel(isJa),
                     tint = attentionTint,
                     modifier = Modifier.size(20.dp),
                 )
             } else {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = it.label,
+                    contentDescription = it.shownLabel(isJa),
                     tint = secondaryTint,
                     modifier = Modifier.size(20.dp),
                 )
@@ -445,7 +446,7 @@ private fun RoutineRow(
         Box {
             ChromeButton(
                 icon = Icons.Filled.MoreVert,
-                contentDescription = "Actions for ${routine.name}",
+                contentDescription = if (isJa) "${routine.name}の操作" else "Actions for ${routine.name}",
                 onClick = { menuOpen = true },
                 size = 48.dp,
                 glyph = 20.dp,
@@ -498,6 +499,7 @@ private fun RoutineRunRow(
     var expanded by remember(run.id) { mutableStateOf(false) }
     val status = RoutineRules.runStatus(run.status)
     val tint = runStatusTint(status)
+    val isJa = LocalAppStrings.current.isJa
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -516,13 +518,13 @@ private fun RoutineRunRow(
             ) {
                 Text(run.routineName, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    text = RoutineRules.runSubtitle(run, bot?.name),
+                    text = RoutineRules.runSubtitle(run, bot?.name, isJa = isJa),
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryTint,
                 )
             }
             Text(
-                text = RoutineRules.runStatusLabel(run.status),
+                text = RoutineRules.runStatusLabel(run.status, isJa),
                 style = MaterialTheme.typography.bodySmall,
                 color = tint,
             )

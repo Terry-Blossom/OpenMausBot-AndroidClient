@@ -292,18 +292,18 @@ internal fun RoutineEditorSheet(
             }
 
             FormSection(
-                header = "Where does it run?",
-                footer = RoutineRules.locationFooter(runOn, availability),
+                header = if (isJa) "実行場所" else "Where does it run?",
+                footer = RoutineRules.locationFooter(runOn, availability, isJa),
             ) {
                 RadioRow(
-                    label = RoutineRules.locationLabel(RoutineRunLocation.MAUS),
+                    label = RoutineRules.locationLabel(RoutineRunLocation.MAUS, isJa),
                     painter = R.drawable.ic_display,
                     selected = runOn == RoutineRunLocation.MAUS,
                     enabled = true,
                     onSelect = { runOn = RoutineRunLocation.MAUS },
                 )
                 RadioRow(
-                    label = RoutineRules.locationLabel(RoutineRunLocation.CLOUD),
+                    label = RoutineRules.locationLabel(RoutineRunLocation.CLOUD, isJa),
                     painter = R.drawable.ic_cloud,
                     selected = runOn == RoutineRunLocation.CLOUD,
                     enabled = cloudSelectable,
@@ -318,44 +318,40 @@ internal fun RoutineEditorSheet(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
                         )
-                        Text(RoutineRules.CHECKING_CLOUD, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                        Text(RoutineRules.checkingCloud(isJa), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
                     }
                 } else if (availability == null) {
                     IconNote(
-                        text = RoutineRules.CLOUD_STATUS_UNAVAILABLE,
+                        text = RoutineRules.cloudStatusUnavailable(isJa),
                         icon = Icons.Filled.Warning,
                     )
                 }
             }
 
             FormSection(
-                header = "Schedule",
-                footer = if (kind == RoutineSchedule.Kind.INTERVAL) {
-                    RoutineRules.INTERVAL_SCHEDULE_FOOTER
-                } else {
-                    RoutineRules.SCHEDULE_FOOTER
-                },
+                header = if (isJa) "スケジュール" else "Schedule",
+                footer = RoutineRules.scheduleFooter(kind == RoutineSchedule.Kind.INTERVAL, isJa),
             ) {
                 if (kind == RoutineSchedule.Kind.UNKNOWN) {
                     RadioRow(
-                        label = "Newer schedule",
+                        label = if (isJa) "新しいスケジュール" else "Newer schedule",
                         selected = true,
                         enabled = false,
                         onSelect = {},
                     )
                 }
                 RadioRow(
-                    label = "One time",
+                    label = if (isJa) "1回だけ" else "One time",
                     selected = kind == RoutineSchedule.Kind.ONCE,
                     onSelect = { kind = RoutineSchedule.Kind.ONCE },
                 )
                 RadioRow(
-                    label = "Selected days",
+                    label = if (isJa) "曜日を指定" else "Selected days",
                     selected = kind == RoutineSchedule.Kind.DAILY,
                     onSelect = { kind = RoutineSchedule.Kind.DAILY },
                 )
                 RadioRow(
-                    label = "Every X minutes",
+                    label = if (isJa) "間隔を指定" else "Every X minutes",
                     selected = kind == RoutineSchedule.Kind.INTERVAL,
                     onSelect = {
                         kind = RoutineSchedule.Kind.INTERVAL
@@ -370,14 +366,14 @@ internal fun RoutineEditorSheet(
                 when (kind) {
                     RoutineSchedule.Kind.ONCE -> {
                         ValueRow(
-                            label = "Run",
+                            label = if (isJa) "実行" else "Run",
                             value = RelativeStamp.dateAndTime(once.millis.toDouble(), zone),
                             onClick = { pickingDate = true },
                         )
                     }
                     RoutineSchedule.Kind.DAILY -> {
                         ValueRow(
-                            label = "Time",
+                            label = if (isJa) "時刻" else "Time",
                             value = RoutineRules.timeText(
                                 dailyMinuteOfDay / 60,
                                 dailyMinuteOfDay % 60,
@@ -389,10 +385,10 @@ internal fun RoutineEditorSheet(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            RoutineRules.DAY_LETTERS.forEachIndexed { day, letter ->
+                            RoutineRules.dayLetters(isJa).forEachIndexed { day, letter ->
                                 DayToggle(
                                     letter = letter,
-                                    name = RoutineRules.DAY_NAMES[day],
+                                    name = RoutineRules.dayContentDescription(day, isJa),
                                     on = day in weekdays,
                                     onToggle = { on ->
                                         weekdays = if (on) weekdays + day else weekdays - day
@@ -408,7 +404,7 @@ internal fun RoutineEditorSheet(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                "Runs every",
+                                if (isJa) "実行間隔" else "Runs every",
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.padding(vertical = 12.dp),
                             )
@@ -417,14 +413,20 @@ internal fun RoutineEditorSheet(
                                     onClick = { intervalMenuExpanded = true },
                                     modifier = Modifier.semantics {
                                         contentDescription = if (intervalUsesCustom) {
-                                            "Choose a custom repeat interval"
+                                            if (isJa) "カスタムの繰り返し間隔を選ぶ" else "Choose a custom repeat interval"
+                                        } else if (isJa) {
+                                            "繰り返し間隔、$intervalMinutesText 分"
                                         } else {
                                             "Repeat interval, $intervalMinutesText minutes"
                                         }
                                     },
                                 ) {
                                     Text(
-                                        if (intervalUsesCustom) "Custom" else intervalMinutesText,
+                                        if (intervalUsesCustom) {
+                                            if (isJa) "カスタム" else "Custom"
+                                        } else {
+                                            intervalMinutesText
+                                        },
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                     ExposedDropdownMenuDefaults.TrailingIcon(
@@ -463,7 +465,7 @@ internal fun RoutineEditorSheet(
                             TextButton(
                                 onClick = { pickingDate = true },
                                 modifier = Modifier.semantics {
-                                    contentDescription = "Change when the interval starts"
+                                    contentDescription = if (isJa) "間隔の開始時刻を変更" else "Change when the interval starts"
                                 },
                             ) {
                                 Text(
@@ -499,7 +501,7 @@ internal fun RoutineEditorSheet(
                         }
                     }
                     RoutineSchedule.Kind.UNKNOWN -> IconNote(
-                        text = RoutineRules.UNKNOWN_SCHEDULE_NOTE,
+                        text = RoutineRules.unknownScheduleNote(isJa),
                         icon = Icons.Filled.Warning,
                     )
                 }
@@ -508,17 +510,22 @@ internal fun RoutineEditorSheet(
             FormSection(
                 header = null,
                 footer = if (advancedExpanded) {
-                    "Optional. This only stops a stuck run; it does not control how often the routine starts."
+                    if (isJa) {
+                        "任意です。止まった実行だけを止めます。実行の間隔は変えません。"
+                    } else {
+                        "Optional. This only stops a stuck run; it does not control how often the routine starts."
+                    }
                 } else {
                     null
                 },
             ) {
                 ValueRow(
-                    label = "Advanced",
+                    label = if (isJa) "詳細設定" else "Advanced",
                     value = if (advancedExpanded) {
-                        "Hide"
+                        if (isJa) "閉じる" else "Hide"
                     } else {
-                        timeoutMinutes?.let { "$it min limit" } ?: "No limit"
+                        timeoutMinutes?.let { if (isJa) "${it}分で停止" else "$it min limit" }
+                            ?: if (isJa) "制限なし" else "No limit"
                     },
                     onClick = { advancedExpanded = !advancedExpanded },
                 )
@@ -712,7 +719,7 @@ private fun TimeoutPicker(value: Int?, onSelect: (Int?) -> Unit) {
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
-                .semantics { contentDescription = "Routine timeout" },
+                .semantics { contentDescription = if (isJa) "ルーティンの制限時間" else "Routine timeout" },
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(

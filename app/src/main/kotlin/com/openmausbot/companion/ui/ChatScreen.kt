@@ -142,6 +142,7 @@ import com.openmausbot.companion.core.QueuedSend
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
+import com.openmausbot.companion.core.canonicalMainThreadId
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.localizedTitle
 import com.openmausbot.companion.core.target
@@ -1271,18 +1272,20 @@ private fun LoadedChat(
                 )
 
                 if (bot != null && botTabs.isNotEmpty()) {
+                    val mainThreadId = bot.canonicalMainThreadId()
                     BrowserTabStrip(
                         tabs = botTabs,
                         activeThreadId = threadId,
-                        mainThreadId = bot.threadId,
+                        mainThreadId = mainThreadId,
                         creating = creatingThread,
                         onSelectTab = { switchToTab(it) },
                         onLongPressTab = { tabOverviewOpen = true },
                         onCloseTab = { tab ->
+                            if (tab.threadId == mainThreadId) return@BrowserTabStrip
                             scope.launch {
                                 session.deleteTask(tab, bot)
                                 if (tab.threadId == threadId) {
-                                    switchToTab(bot.threadId)
+                                    switchToTab(mainThreadId)
                                 }
                             }
                         },
@@ -1409,6 +1412,21 @@ private fun LoadedChat(
             }
         }
 
+        if (!showRoomFeed && settled && !autoFollow && !showingPlus && !tabOverviewOpen) {
+            ChromeButton(
+                icon = Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (strings.isJa) "一番下へ" else "Jump to latest",
+                onClick = {
+                    autoFollow = true
+                    scrollToBottomTrigger++
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 88.dp)
+                    .zIndex(3f),
+            )
+        }
+
         PlusSheet(
             open = showingPlus,
             actions = remember(chat, pendingApproval, canAddAttachment) {
@@ -1422,10 +1440,11 @@ private fun LoadedChat(
         )
 
         if (tabOverviewOpen && bot != null) {
+            val mainThreadId = bot.canonicalMainThreadId()
             TabOverviewOverlay(
                 tabs = botTabs,
                 activeThreadId = threadId,
-                mainThreadId = bot.threadId,
+                mainThreadId = mainThreadId,
                 state = state,
                 creating = creatingThread,
                 onSelectTab = { targetId ->
@@ -1433,10 +1452,11 @@ private fun LoadedChat(
                     switchToTab(targetId)
                 },
                 onCloseTab = { tab ->
+                    if (tab.threadId == mainThreadId) return@TabOverviewOverlay
                     scope.launch {
                         session.deleteTask(tab, bot)
                         if (tab.threadId == threadId) {
-                            switchToTab(bot.threadId)
+                            switchToTab(mainThreadId)
                         }
                     }
                 },
@@ -1798,6 +1818,13 @@ private fun NamePill(chat: Chat, face: MausState, onOpen: () -> Unit) {
     }
 }
 
+private fun BotTask.browserTabTitle(mainThreadId: String, strings: AppStrings): String =
+    if (title.isBlank()) {
+        if (threadId == mainThreadId) strings.mainLabel else strings.untitledLabel
+    } else {
+        localizedTitle(strings.isJa)
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BrowserTabStrip(
@@ -1881,7 +1908,7 @@ private fun BrowserTabStrip(
                         BotStatusBadge(status = tabStatus, size = 7.dp)
                     }
                     Text(
-                        text = if (tab.title.isBlank()) LocalAppStrings.current.mainLabel else tab.localizedTitle(LocalAppStrings.current.isJa),
+                        text = tab.browserTabTitle(mainThreadId, LocalAppStrings.current),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                         ),
@@ -1894,9 +1921,10 @@ private fun BrowserTabStrip(
                 if (tab.threadId != mainThreadId) {
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
-                            .clickable { onCloseTab(tab) }
-                            .padding(end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            .padding(end = 4.dp)
+                            .height(22.dp)
+                            .width(22.dp)
+                            .clickable { onCloseTab(tab) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -2023,7 +2051,7 @@ private fun TabOverviewOverlay(
                                 BotStatusBadge(status = cardStatus, size = 8.dp)
                             }
                             Text(
-                                text = if (tab.title.isBlank()) LocalAppStrings.current.mainLabel else tab.localizedTitle(isJa),
+                                text = tab.browserTabTitle(mainThreadId, LocalAppStrings.current),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,

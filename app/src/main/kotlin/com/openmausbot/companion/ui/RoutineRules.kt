@@ -45,9 +45,18 @@ object RoutineRules {
 
     /** Sunday-first, exactly as the wire's 0…6 weekdays are indexed. */
     val DAY_LETTERS: List<String> = listOf("S", "M", "T", "W", "T", "F", "S")
+    private val DAY_LETTERS_JA: List<String> = listOf("日", "月", "火", "水", "木", "金", "土")
     val DAY_NAMES: List<String> = listOf(
         "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
     )
+    private val DAY_NAMES_JA: List<String> = listOf(
+        "日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日",
+    )
+
+    fun dayLetters(isJa: Boolean = false): List<String> = if (isJa) DAY_LETTERS_JA else DAY_LETTERS
+
+    fun dayContentDescription(day: Int, isJa: Boolean = false): String =
+        (if (isJa) DAY_NAMES_JA else DAY_NAMES).getOrElse(day) { "" }
     val DEFAULT_WEEKDAYS: Set<Int> = setOf(1, 2, 3, 4, 5)
     const val DEFAULT_TIME: String = "09:00"
 
@@ -110,10 +119,35 @@ object RoutineRules {
     fun receipts(runs: List<RoutineRun>): List<RoutineRun> =
         runs.sortedByDescending { it.scheduledFor }.take(RECEIPT_LIMIT)
 
-    fun locationLabel(location: RoutineRunLocation): String = when (location) {
-        RoutineRunLocation.MAUS -> "This computer"
-        RoutineRunLocation.CLOUD -> "Cloud VM"
+    fun locationLabel(location: RoutineRunLocation, isJa: Boolean = false): String = when (location) {
+        RoutineRunLocation.MAUS -> if (isJa) "このコンピューター" else "This computer"
+        RoutineRunLocation.CLOUD -> if (isJa) "クラウド VM" else "Cloud VM"
     }
+
+    fun checkingCloud(isJa: Boolean = false): String =
+        if (isJa) "クラウド VM の状態を確認しています…" else CHECKING_CLOUD
+
+    fun cloudStatusUnavailable(isJa: Boolean = false): String =
+        if (isJa) "クラウド VM の状態を取得できません" else CLOUD_STATUS_UNAVAILABLE
+
+    fun unknownScheduleNote(isJa: Boolean = false): String =
+        if (isJa) {
+            "このルーティンは、より新しい OpenMausBot のスケジュールを使っています。保存する前に「1回だけ」「曜日を指定」「間隔を指定」のいずれかを選んでください。"
+        } else {
+            UNKNOWN_SCHEDULE_NOTE
+        }
+
+    fun scheduleFooter(interval: Boolean, isJa: Boolean = false): String = when {
+        interval && isJa ->
+            "毎回新しい文脈で始まり、結果は1つのスレッドにまとまります。実行ログも残ります。前の実行がまだ続いているときは、次の回は待たせずに飛ばします。"
+        interval -> INTERVAL_SCHEDULE_FOOTER
+        isJa ->
+            "毎回新しい文脈で始まり、結果は1つのスレッドにまとまります。実行ログも残ります。cron は使いません。"
+        else -> SCHEDULE_FOOTER
+    }
+
+    fun deletedAgent(isJa: Boolean = false): String =
+        if (isJa) "削除されたエージェント" else DELETED_AGENT
 
     /**
      * The routine's one-line schedule.
@@ -126,28 +160,33 @@ object RoutineRules {
         schedule: RoutineSchedule,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
+        isJa: Boolean = false,
     ): String {
         when (schedule.type) {
             RoutineSchedule.Kind.ONCE -> {
-                val at = schedule.at ?: return "One time · date unavailable"
+                val at = schedule.at ?: return if (isJa) "1回だけ · 日時なし" else "One time · date unavailable"
                 return RelativeStamp.dateAndTime(at, zone, locale)
             }
             RoutineSchedule.Kind.INTERVAL -> {
-                val minutes = schedule.everyMinutes ?: return "Interval unavailable"
-                val cadence = "Every $minutes min"
+                val minutes = schedule.everyMinutes ?: return if (isJa) "間隔を取得できません" else "Interval unavailable"
+                val cadence = if (isJa) "${minutes}分ごと" else "Every $minutes min"
                 val anchor = schedule.anchorAt ?: return cadence
-                return "$cadence · starting ${RelativeStamp.dateAndTime(anchor.toDouble(), zone, locale)}"
+                val stamp = RelativeStamp.dateAndTime(anchor.toDouble(), zone, locale)
+                return if (isJa) "$cadence · 開始 $stamp" else "$cadence · starting $stamp"
             }
-            RoutineSchedule.Kind.UNKNOWN -> return "Newer schedule"
+            RoutineSchedule.Kind.UNKNOWN -> return if (isJa) "新しいスケジュール" else "Newer schedule"
             RoutineSchedule.Kind.DAILY -> Unit
         }
         val values = schedule.weekdays.orEmpty()
         val dayText = when {
-            values.size == 7 -> "Every day"
-            values == listOf(1, 2, 3, 4, 5) -> "Weekdays"
-            else -> values.mapNotNull { DAY_NAMES.getOrNull(it)?.take(3) }.joinToString(", ")
+            values.size == 7 -> if (isJa) "毎日" else "Every day"
+            values == listOf(1, 2, 3, 4, 5) -> if (isJa) "平日" else "Weekdays"
+            else -> values.mapNotNull { day ->
+                if (isJa) DAY_LETTERS_JA.getOrNull(day) else DAY_NAMES.getOrNull(day)?.take(3)
+            }.joinToString(if (isJa) "、" else ", ")
         }
-        return "$dayText at ${schedule.time ?: "—"}"
+        val time = schedule.time ?: "—"
+        return if (isJa) "$dayText $time" else "$dayText at $time"
     }
 
     /** `"\(bot?.name ?? "Deleted agent") · \(schedule.summary) · \(runLocation.label)"`. */
@@ -156,10 +195,11 @@ object RoutineRules {
         botName: String?,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
+        isJa: Boolean = false,
     ): String = listOf(
-        botName ?: DELETED_AGENT,
-        scheduleSummary(routine.schedule, zone, locale),
-        locationLabel(routine.runLocation),
+        botName ?: deletedAgent(isJa),
+        scheduleSummary(routine.schedule, zone, locale, isJa),
+        locationLabel(routine.runLocation, isJa),
     ).joinToString(" · ")
 
     fun runSubtitle(
@@ -167,7 +207,8 @@ object RoutineRules {
         botName: String?,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
-    ): String = "${botName ?: DELETED_AGENT} · ${RelativeStamp.dateAndTime(run.scheduledFor, zone, locale)}"
+        isJa: Boolean = false,
+    ): String = "${botName ?: deletedAgent(isJa)} · ${RelativeStamp.dateAndTime(run.scheduledFor, zone, locale)}"
 
     /** What a paused routine's trailing glyph means, or null while it is running. */
     fun pausedBadge(routine: Routine, atMillis: Double): PausedBadge? = when {
@@ -176,7 +217,16 @@ object RoutineRules {
         else -> PausedBadge.COMPLETED
     }
 
-    enum class PausedBadge(val label: String) { PAUSED("Paused"), COMPLETED("Completed") }
+    enum class PausedBadge(val label: String) {
+        PAUSED("Paused"),
+        COMPLETED("Completed"),
+        ;
+
+        fun shownLabel(isJa: Boolean = false): String = when (this) {
+            PAUSED -> if (isJa) "一時停止" else label
+            COMPLETED -> if (isJa) "完了" else label
+        }
+    }
 
     enum class RunStatus { RUNNING, COMPLETED, WAITING, FAILED, CANCELLED, PENDING }
 
@@ -191,7 +241,17 @@ object RoutineRules {
     }
 
     /** `run.status == "waiting" ? "Needs you" : run.status.capitalized`. */
-    fun runStatusLabel(status: String): String {
+    fun runStatusLabel(status: String, isJa: Boolean = false): String {
+        if (isJa) {
+            return when (runStatus(status)) {
+                RunStatus.RUNNING -> "実行中"
+                RunStatus.COMPLETED -> "完了"
+                RunStatus.WAITING -> "返答待ち"
+                RunStatus.FAILED -> "失敗"
+                RunStatus.CANCELLED -> "取り消し"
+                RunStatus.PENDING -> "予定"
+            }
+        }
         if (status == "waiting") return "Needs you"
         return status.split(' ').joinToString(" ") { word ->
             word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
@@ -207,10 +267,23 @@ object RoutineRules {
     fun locationFooter(
         runOn: RoutineRunLocation,
         availability: RoutineRunAvailability?,
+        isJa: Boolean = false,
     ): String = when {
-        runOn == RoutineRunLocation.MAUS -> MAUS_FOOTER
-        availability?.cloudReady == true -> CLOUD_READY_FOOTER
-        else -> CLOUD_BLOCKED_FOOTER
+        runOn == RoutineRunLocation.MAUS -> if (isJa) {
+            "ペアリングしたコンピューター上で、このエージェントのモデルとコンピューター設定を使います。"
+        } else {
+            MAUS_FOOTER
+        }
+        availability?.cloudReady == true -> if (isJa) {
+            "エージェントとそのツールを Box の仮想マシンで実行します。実行のたびに VM が起動します。ジョブを開始できるよう OpenMausBot は起動したままにしてください。"
+        } else {
+            CLOUD_READY_FOOTER
+        }
+        else -> if (isJa) {
+            "このクラウド VM の設定は残しますが、ペアリングしたコンピューターに Box の API キーと利用できる Box エージェントがあるまで実行できません。"
+        } else {
+            CLOUD_BLOCKED_FOOTER
+        }
     }
 
     fun canSave(
