@@ -1,8 +1,23 @@
 package com.openmausbot.companion.core
 
-/** A saved folder's visible threads, or the unfiled threads after the folders. */
-data class BotThreadGroup(val project: BotProject?, val tasks: List<BotTask>) {
-    val id: String get() = project?.let { "project:${it.id}" } ?: "unfiled"
+/** Where a row sits in the desktop sidebar: a folder, the unfiled list, the
+ * main thread pulled in front of those, or a group that starts collapsed. */
+enum class ThreadGroupKind { PROJECT, UNFILED, MAIN, HELPER, ARCHIVED }
+
+/** A saved folder's visible threads, the unfiled threads after the folders,
+ * or one of the collapsed sidebar groups. */
+data class BotThreadGroup(
+    val project: BotProject?,
+    val tasks: List<BotTask>,
+    val kind: ThreadGroupKind = if (project != null) ThreadGroupKind.PROJECT else ThreadGroupKind.UNFILED,
+) {
+    val id: String
+        get() = when (kind) {
+            ThreadGroupKind.HELPER -> "helpers"
+            ThreadGroupKind.ARCHIVED -> "archived"
+            ThreadGroupKind.MAIN -> "main"
+            else -> project?.let { "project:${it.id}" } ?: "unfiled"
+        }
 }
 
 val BotTask.displayTitle: String
@@ -38,9 +53,11 @@ val BotTask.isWorking: Boolean
 
 /** Waiting on a dispatched teammate (#1223). The live #1228 wire paints busy
  * and working during a coordination wait, so the flag outranks the painted
- * work: the row shows the wait, never the work spinner. */
+ * work: the row shows the wait, never the work spinner.
+ * [waitingForTeammates] is the name current desktops send; [waitingOnTeammate]
+ * is the older one. Either one being true is a wait. */
 val BotTask.isWaitingOnTeammate: Boolean
-    get() = waitingOnTeammate == true
+    get() = waitingForTeammates == true || waitingOnTeammate == true
 
 /** Running, needing the person, unread, or holding a queued send — client
  * state passed in, because the harness reports queues out-of-band, never as
@@ -112,18 +129,18 @@ val BotTask.isDelegationRun: Boolean
     get() = openedBy?.delegationId != null
 
 /**
- * Preserve saved folder order. Threads inside a folder follow pin, then
- * newest update ([listedThreads]); attention does not reorder this list.
- * A missing folder leaves its threads unfiled. Search includes closed threads
- * and matches folder names. Those rows use the same pin-then-update order;
- * they are not the default list's row set.
+ * Home tree and chat tabs. The default path matches the desktop sidebar's
+ * initial set (`Sidebar` `ac`: helper split, then `Ri`, main in front, folder
+ * rows, then the ungrouped cap). Search and [includingClosed] keep every
+ * title or folder match and every thread, with no cap and no collapsed groups,
+ * so the management sheet and search stay the full list.
  */
 fun Bot.threadGroups(
     matching: String = "",
     includingClosed: Boolean = false,
     now: Long = System.currentTimeMillis(),
     /** Threads holding a queued send. A closed thread with a held send stays
-     * in the list the way a running one does (Sidebar.tsx 865). */
+     * in the list the way a running one does. */
     queuedThreadIds: Set<String> = emptySet(),
 ): List<BotThreadGroup> {
     val search = matching.trim()
@@ -135,18 +152,123 @@ fun Bot.threadGroups(
             approvalMode = approvalMode, autoApprove = autoApprove, alwaysAllow = alwaysAllow,
         ))
         includingClosed || search.isNotEmpty() -> visibleTasks
-        // Closed, archived, and snoozed threads fold away with the same
-        // override: one that starts working, waits on the person, or turns
-        // unread is back; a snooze's sentinel sleeps only until activity and
-        // its clock only while it still runs (`visibleSidebarThreads` in
-        // `SidebarThreadRow.tsx`). A held queued send also brings it back.
-        else -> visibleTasks.filter {
-            it.pinned == true ||
-                (!it.isClosed && !it.isArchived && !it.isSnoozed(now)) ||
-                it.demandsAttention(queued = queuedThreadIds.contains(it.threadId)) ||
-                it.threadId == threadId
+        else -> return sidebarGroups(now, queuedThreadIds)
+    }
+    return groupInSavedFolderOrder(threads, search)
+}
+
+/** Chat tabs: the sidebar rows that are visible before a collapsed group is opened. */
+fun Bot.sidebarTabs(
+    now: Long = System.currentTimeMillis(),
+    queuedThreadIds: Set<String> = emptySet(),
+): List<BotTask> = threadGroups(now = now, queuedThreadIds = queuedThreadIds)
+    .filter { it.kind != ThreadGroupKind.HELPER && it.kind != ThreadGroupKind.ARCHIVED }
+    .flatMap { it.tasks }
+
+/** Saved [mainThreadId] when that thread is still a real conversation, else [canonicalMainThreadId]. */
+private fun Bot.sidebarMainThreadId(): String {
+    val saved = mainThreadId?.takeIf { id ->
+        visibleTasks.any { it.threadId == id }
+    }
+    return saved ?: canonicalMainThreadId()
+}
+
+/**
+ * Desktop `ac` with `showAll` false. Main is always first. Folder rows come
+ * from the global cap of 6. The ungrouped pool uses 10 slots when it holds
+ * more than 10 threads, otherwise 6. Pins and the main thread do not consume
+ * a slot. Quiet bot-opened threads fold into [ThreadGroupKind.HELPER], except
+ * a burst, which stays hidden unless it is open or needs attention. Archived
+ * threads that are not the main thread, not pinned, and not open fold into
+ * [ThreadGroupKind.ARCHIVED].
+ */
+private fun Bot.sidebarGroups(now: Long, queuedThreadIds: Set<String>): List<BotThreadGroup> {
+    val activeId = threadId
+    val mainId = sidebarMainThreadId()
+    val knownProjects = projects.orEmpty().distinctBy { it.id }
+    val projectIds = knownProjects.mapTo(hashSetOf()) { it.id }
+    val pool = visibleTasks
+
+    fun needs(task: BotTask) =
+        task.threadId == activeId || task.demandsAttention(queued = task.threadId in queuedThreadIds)
+
+    fun isHelper(task: BotTask): Boolean {
+        val opener = task.openedBy ?: return false
+        if (!opener.burstId.isNullOrBlank()) return false
+        if (task.threadId == mainId || task.pinned == true) return false
+        if (task.projectId in projectIds) return false
+        if (needs(task) || task.isClosed || task.isArchived || task.isSnoozed(now)) return false
+        return true
+    }
+
+    val helpers = listedThreads(pool.filter { isHelper(it) })
+    val own = pool.filterNot { isHelper(it) }
+
+    fun archivedAway(task: BotTask) =
+        task.isArchived && task.pinned != true && task.threadId != activeId && task.threadId != mainId
+
+    val archived = listedThreads(own.filter { archivedAway(it) })
+
+    fun passes(candidates: List<BotTask>, cap: Int): List<BotTask> {
+        var slots = 0
+        return listedThreads(candidates).filter { task ->
+            when {
+                task.pinned == true || task.threadId == mainId -> true
+                !task.openedBy?.burstId.isNullOrBlank() -> needs(task)
+                task.isArchived -> task.threadId == activeId
+                task.isClosed || task.isSnoozed(now) -> needs(task)
+                else -> {
+                    val keep = slots < cap || needs(task)
+                    slots += 1
+                    keep
+                }
+            }
         }
     }
+
+    val global = passes(own, cap = 6)
+    val mainTask = global.firstOrNull { it.threadId == mainId }
+    val ungroupedPool = own.filter { task ->
+        !archivedAway(task) && task.projectId !in projectIds
+    }
+    val ungroupedCap = if (ungroupedPool.size > 10) 10 else 6
+    val ungrouped = passes(ungroupedPool, ungroupedCap).filter { it.threadId != mainId }
+
+    val folderGroups = knownProjects.withIndex()
+        .sortedWith(
+            compareBy<IndexedValue<BotProject>> { (_, project) ->
+                val at = global.indexOfFirst { it.threadId != mainId && it.projectId == project.id }
+                if (at < 0) Int.MAX_VALUE else at
+            }.thenBy { it.index },
+        )
+        .mapNotNull { (_, project) ->
+            val filed = global.filter { it.projectId == project.id && it.threadId != mainId }
+            if (filed.isEmpty()) null else BotThreadGroup(project, filed)
+        }
+
+    val helperGroup = helpers.takeIf { it.isNotEmpty() }?.let {
+        BotThreadGroup(null, it, ThreadGroupKind.HELPER)
+    }
+    val archivedGroup = archived.takeIf { it.isNotEmpty() }?.let {
+        BotThreadGroup(null, it, ThreadGroupKind.ARCHIVED)
+    }
+    val rows = buildList {
+        if (folderGroups.isEmpty() && helperGroup == null && archivedGroup == null) {
+            val flat = listOfNotNull(mainTask) + ungrouped
+            if (flat.isNotEmpty()) add(BotThreadGroup(null, flat))
+        } else {
+            if (mainTask != null) add(BotThreadGroup(null, listOf(mainTask), ThreadGroupKind.MAIN))
+            addAll(folderGroups)
+            if (ungrouped.isNotEmpty()) add(BotThreadGroup(null, ungrouped))
+            if (helperGroup != null) add(helperGroup)
+            if (archivedGroup != null) add(archivedGroup)
+        }
+    }
+    return rows
+}
+
+/** Saved folder order, then unfiled. Search keeps a whole folder whose name matches. */
+private fun Bot.groupInSavedFolderOrder(threads: List<BotTask>, search: String): List<BotThreadGroup> {
     val ordered = listedThreads(threads)
     val projectIds = mutableSetOf<String>()
     val groups = buildList {

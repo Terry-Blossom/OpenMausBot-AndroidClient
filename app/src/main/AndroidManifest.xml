@@ -7,14 +7,13 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!--
-      Opt-in "always on" background connection (Settings toggle, default off).
-      FOREGROUND_SERVICE_CONNECTED_DEVICE rather than dataSync: this service
-      exists to keep the pairing to the paired computer alive, not to move
-      data in bulk, and dataSync foreground services face a ~6h/24h system
-      timeout on Android 15+ that connectedDevice does not.
+      Background connection so completion, question, and approval notifications
+      still arrive after the app is closed. remoteMessaging is the type for
+      receiving those messages; it needs no extra runtime permission. The
+      microphone type belongs only to the call service.
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -211,7 +210,7 @@
         <service
             android:name=".lifecycle.AlwaysOnConnectionService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice"
+            android:foregroundServiceType="remoteMessaging"
             android:stopWithTask="false" />
 
         <service

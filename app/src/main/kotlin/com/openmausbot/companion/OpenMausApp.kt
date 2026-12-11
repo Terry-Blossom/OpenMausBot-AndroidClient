@@ -123,13 +123,16 @@ class OpenMausApp : Application() {
         )
 
         alwaysOn = AlwaysOnPreferences(this)
-        // Covers the case where the process was relaunched (not booted) while
-        // the setting was on — e.g. the OS killed the whole app under memory
-        // pressure and the user (or a notification tap) reopened it. A device
-        // reboot is covered separately by AlwaysOnBootReceiver, which can run
-        // before anything ever constructs this Application's Activity.
-        if (alwaysOn.enabled.value) {
-            AlwaysOnConnectionService.start(this)
+        // The setting is on until someone saves an explicit false. Start the
+        // foreground service only once a pairing is actually restored, so an
+        // unpaired phone does not post the "staying connected" notification.
+        // A reboot is covered by AlwaysOnBootReceiver the same way.
+        appScope.launch {
+            session.connection.collect { connection ->
+                if (alwaysOn.enabled.value && connection != null) {
+                    AlwaysOnConnectionService.start(this@OpenMausApp)
+                }
+            }
         }
     }
 }

@@ -145,6 +145,7 @@ import com.openmausbot.companion.core.TranscriptRow
 import com.openmausbot.companion.core.canonicalMainThreadId
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.localizedTitle
+import com.openmausbot.companion.core.sidebarTabs
 import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.transcriptRows
 import com.openmausbot.companion.core.visibleTasks
@@ -998,10 +999,10 @@ private fun LoadedChat(
     BackHandler(enabled = !tabOverviewOpen && !showingPlus && hudOpen) { closeHud() }
     BackHandler(enabled = !tabOverviewOpen && !showingPlus && !hudOpen) { goBack() }
 
-    val botTabs: List<BotTask> = remember(bot, threadId) {
+    val botTabs: List<BotTask> = remember(bot, threadId, state.queuedThreadIds) {
         if (bot == null) emptyList()
         else {
-            val listed = bot.visibleTasks
+            val listed = bot.sidebarTabs(queuedThreadIds = state.queuedThreadIds)
             // A delegation run opens directly (from a notification) but never
             // lists: keep the open thread tabbed so the strip still names it.
             val withCurrent = if (listed.any { it.threadId == threadId }) listed

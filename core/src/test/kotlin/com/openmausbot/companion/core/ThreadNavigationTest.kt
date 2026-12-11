@@ -18,7 +18,7 @@ class ThreadNavigationTest {
     private val closer = ThreadCloser("helper", "Helper", 4.0)
 
     @Test
-    fun savedFolderAndThreadOrderSurviveDuplicatesEmptyAndMissingFolders() {
+    fun savedFolderOrderKeepsDuplicatesOutAndTheMainThreadLeavesAnEmptyFolder() {
         val folders = listOf(
             BotProject("second", "Second", "📚"), BotProject("first", "First"),
             BotProject("second", "Duplicate"), BotProject("empty", "Empty"),
@@ -29,9 +29,12 @@ class ThreadNavigationTest {
                 task("missing", folder = "gone"), task("unfiled"), task("s1", folder = "second")),
         ).threadGroups()
 
-        assertEquals(listOf("project:second", "project:first", "unfiled"), groups.map { it.id })
-        assertEquals(listOf("s2", "s1"), groups[0].tasks.map { it.threadId })
-        assertEquals("📚", groups[0].project?.emoji)
+        // first-thread is the canonical main, so it leads and its folder is omitted.
+        // Empty folders stay omitted. A duplicate folder id does not add a second group.
+        assertEquals(listOf("main", "project:second", "unfiled"), groups.map { it.id })
+        assertEquals(listOf("first-thread"), groups[0].tasks.map { it.threadId })
+        assertEquals(listOf("s2", "s1"), groups[1].tasks.map { it.threadId })
+        assertEquals("📚", groups[1].project?.emoji)
         assertEquals(listOf("missing", "unfiled"), groups[2].tasks.map { it.threadId })
     }
 
@@ -50,25 +53,30 @@ class ThreadNavigationTest {
     }
 
     @Test
-    fun closedThreadsRemainAccessibleWhenCurrentUnreadRunningWaitingOrManaging() {
+    fun closedThreadsStayHiddenUnlessTheyNeedAttentionOrAreTheMainOrOpenThread() {
         val closed = listOf("quiet", "current", "unread", "busy", "waiting", "queued").map {
             task(it).copy(closedBy = closer, unread = it == "unread", busy = it == "busy",
                 activity = when (it) { "waiting" -> "waiting-on-you"; "queued" -> "queued"; else -> "idle" })
         }
-        val grouped = bot.copy(tasks = closed + task("run").copy(routineRunId = "internal"))
-        // Equal stamps keep stored order. orderedThreads is not used by a screen.
+        // home is the saved main, so the quiet closed thread is not promoted to main
+        // and stays hidden. current stays because it is the open thread.
+        val grouped = bot.copy(
+            mainThreadId = "home",
+            tasks = closed + task("home") + task("run").copy(routineRunId = "internal"),
+        )
+        // Main leads. Equal stamps keep stored order after that. orderedThreads is not used by a screen.
         val listed = grouped.threadGroups().single().tasks
-        assertEquals(listOf("current", "unread", "busy", "waiting", "queued"), listed.map { it.threadId })
-        assertEquals(listOf("waiting", "busy", "queued", "unread", "current"),
+        assertEquals(listOf("home", "current", "unread", "busy", "waiting", "queued"), listed.map { it.threadId })
+        assertEquals(listOf("waiting", "busy", "queued", "unread", "current", "home"),
             orderedThreads(listed, grouped.threadId).map { it.threadId })
-        assertEquals(listOf("quiet", "current", "unread", "busy", "waiting", "queued"),
+        assertEquals(listOf("quiet", "current", "unread", "busy", "waiting", "queued", "home"),
             grouped.threadGroups(includingClosed = true).single().tasks.map { it.threadId })
         assertTrue(grouped.threadGroups("run").isEmpty())
         assertEquals("run", grouped.forTask("run")?.threadId)
     }
 
     @Test
-    fun snoozedThreadsFoldAwayUntilTheirClockRunsOutOrTheyNeedThePerson() {
+    fun snoozedThreadsFoldAwayUnlessTheyAreTheMainThreadOrNeedThePerson() {
         val snoozed = listOf("asleep", "timed", "expired", "unread", "working").map {
             task(it).copy(
                 snoozedUntil = when (it) { "timed" -> 900.0; "expired" -> 100.0; else -> 0.0 },
@@ -76,11 +84,15 @@ class ThreadNavigationTest {
                 activity = if (it == "working") "working" else "idle",
             )
         }
-        val grouped = bot.copy(tasks = snoozed + task("current").copy(snoozedUntil = 0.0))
-        // the sentinel and a live clock both fold; the current thread and one
-        // that needs the person stay, as does a timestamp already past.
-        // Equal update stamps keep stored order, not attention order.
-        assertEquals(listOf("expired", "unread", "working", "current"),
+        // current is the saved main, so the oldest snoozed thread is not promoted
+        // into the list. The open thread is that main thread, and it leads.
+        val grouped = bot.copy(
+            mainThreadId = "current",
+            tasks = snoozed + task("current").copy(snoozedUntil = 0.0),
+        )
+        // the sentinel and a live clock both fold; a timestamp already past stays.
+        // Main leads. Equal stamps keep stored order after that.
+        assertEquals(listOf("current", "expired", "unread", "working"),
             grouped.threadGroups(now = 500L).single().tasks.map { it.threadId })
         assertEquals(6, grouped.threadGroups(includingClosed = true, now = 500L).single().tasks.size)
         val pinned = grouped.copy(tasks = grouped.tasks!!.map {
@@ -90,7 +102,7 @@ class ThreadNavigationTest {
                 else -> it
             }
         })
-        assertEquals(listOf("asleep", "unread", "expired", "working", "current"),
+        assertEquals(listOf("current", "asleep", "unread", "expired", "working"),
             pinned.threadGroups(now = 500L).single().tasks.map { it.threadId })
     }
 
@@ -137,15 +149,17 @@ class ThreadNavigationTest {
     }
 
     @Test
-    fun pinsLeadAndNewerUpdatesRiseAboveOlderWaitingThreads() {
+    fun mainLeadsThenPinsThenNewerUpdatesAboveOlderWaitingThreads() {
         val threads = listOf(
             task("stale").copy(updatedAt = 10.0, activity = "waiting-on-you"),
             task("pinned-old").copy(pinned = true, updatedAt = 5.0),
             task("fresh").copy(updatedAt = 30.0),
             task("pinned-new").copy(pinned = true, updatedAt = 20.0),
         )
+        // stale is the canonical main, so it leads even though a pin and a
+        // newer update would otherwise sort ahead of it.
         assertEquals(
-            listOf("pinned-new", "pinned-old", "fresh", "stale"),
+            listOf("stale", "pinned-new", "pinned-old", "fresh"),
             bot.copy(tasks = threads).threadGroups().single().tasks.map { it.threadId },
         )
     }
@@ -180,8 +194,11 @@ class ThreadNavigationTest {
             tasks = threads,
         )
 
+        // idle-b is the canonical main, so it leads, ahead of the folder.
+        assertEquals(listOf("main", "project:plans", "unfiled"), grouped.threadGroups().map { it.id })
+        assertEquals(listOf("idle-b"), grouped.threadGroups().first { it.id == "main" }.tasks.map { it.threadId })
         assertEquals(
-            listOf("idle-b", "busy", "idle-a", "current"),
+            listOf("busy", "idle-a", "current"),
             grouped.threadGroups().single { it.id == "unfiled" }.tasks.map { it.threadId },
         )
         assertEquals(
@@ -191,7 +208,7 @@ class ThreadNavigationTest {
     }
 
     @Test
-    fun archivedThreadsFoldAwayUnlessTheyDemandAttentionOrAreCurrent() {
+    fun archivedThreadsLeaveTheMainListUnlessTheyAreCurrentEvenWhenTheyNeedAttention() {
         val archived = listOf("quiet", "current", "unread", "busy", "waiting", "open").map {
             task(it).copy(
                 archivedAt = if (it == "open") null else 0.0,
@@ -200,10 +217,10 @@ class ThreadNavigationTest {
             )
         }
         val grouped = bot.copy(tasks = archived)
-        // "quiet" folds away. The rest stay in stored order: attention no
-        // longer reorders the tree.
-        assertEquals(listOf("current", "unread", "busy", "waiting", "open"),
-            grouped.threadGroups().single().tasks.map { it.threadId })
+        // Attention no longer keeps an archived thread in the main list.
+        // open is the canonical main. current stays because it is the open thread.
+        assertEquals(listOf("open", "current"), shownThreads(grouped))
+        assertEquals(listOf("quiet", "unread", "busy", "waiting"), tasksIn(grouped, "archived"))
         assertEquals(6, grouped.threadGroups(includingClosed = true).single().tasks.size)
         assertEquals(listOf("quiet"), grouped.threadGroups("quiet").single().tasks.map { it.threadId })
     }
@@ -213,10 +230,11 @@ class ThreadNavigationTest {
         // A queued send is client state, so the closed row stays in the list
         // in stored order. The wire's own "queued" activity does the same.
         val closed = task("held").copy(closedBy = closer)
-        val grouped = bot.copy(tasks = listOf(closed, task("open")))
+        // open is the saved main, so the closed row is not promoted just by being older.
+        val grouped = bot.copy(mainThreadId = "open", tasks = listOf(closed, task("open")))
         assertEquals(listOf("open"), grouped.threadGroups().single().tasks.map { it.threadId })
         assertEquals(
-            listOf("held", "open"),
+            listOf("open", "held"),
             grouped.threadGroups(queuedThreadIds = setOf("held")).single().tasks.map { it.threadId },
         )
         // the wire value still surfaces a row; the client flag covers the rest
@@ -377,4 +395,175 @@ class ThreadNavigationTest {
         assertEquals(1, CompanionState(bots = listOf(bot.copy(unread = true, tasks = listOf(task("a"))))).unreadCount)
         assertEquals(0, CompanionState(bots = listOf(bot.copy(unread = true, tasks = emptyList()))).unreadCount)
     }
+
+    /**
+     * Desktop initial sidebar (`Ri` with the ungrouped cap from `ac`): pins and
+     * the main thread do not consume the slot. Eight ungrouped threads, one of
+     * them main, leave a cap of 6, so the oldest idle thread past that cap is
+     * hidden. The open thread is kept even when it sits outside those 6.
+     */
+    @Test
+    fun ungroupedCapIsSixAndTheOpenThreadStaysPastIt() {
+        val tasks = (1..8).map { index ->
+            task("t$index").copy(createdAt = index.toDouble(), updatedAt = index.toDouble())
+        }
+        val capped = bot.copy(threadId = "t8", mainThreadId = "t1", tasks = tasks)
+        assertEquals(
+            listOf("t1", "t8", "t7", "t6", "t5", "t4", "t3"),
+            shownThreads(capped),
+        )
+
+        val openPastCap = bot.copy(threadId = "t2", mainThreadId = "t1", tasks = tasks)
+        assertEquals(
+            listOf("t1", "t8", "t7", "t6", "t5", "t4", "t3", "t2"),
+            shownThreads(openPastCap),
+        )
+    }
+
+    @Test
+    fun ungroupedCapIsTenWhenMoreThanTenThreadsAreUngrouped() {
+        val tasks = (1..12).map { index ->
+            task("t$index").copy(createdAt = index.toDouble(), updatedAt = index.toDouble())
+        }
+        val capped = bot.copy(threadId = "t12", mainThreadId = "t1", tasks = tasks)
+        assertEquals(
+            listOf("t1") + (12 downTo 3).map { "t$it" },
+            shownThreads(capped),
+        )
+    }
+
+    @Test
+    fun pinsDoNotConsumeTheUngroupedCap() {
+        val pins = listOf(
+            task("p1").copy(pinned = true, updatedAt = 1.0),
+            task("p2").copy(pinned = true, updatedAt = 2.0),
+        )
+        val idle = (1..7).map { index ->
+            task("t$index").copy(createdAt = index.toDouble(), updatedAt = index.toDouble())
+        }
+        val main = task("main").copy(createdAt = 0.0, updatedAt = 0.0)
+        // 10 ungrouped threads is not more than 10, so the cap stays 6.
+        // Pins and main stay, and only the six newest ordinary threads join them.
+        val grouped = bot.copy(
+            threadId = "t7",
+            mainThreadId = "main",
+            tasks = pins + idle + main,
+        )
+        assertEquals(
+            listOf("main", "p2", "p1", "t7", "t6", "t5", "t4", "t3", "t2"),
+            shownThreads(grouped),
+        )
+    }
+
+    @Test
+    fun quietBotOpenedThreadsFoldIntoAHelperGroup() {
+        val opener = ThreadOpener("helper", "Helper", null, 2.0)
+        val tasks = listOf(
+            task("main").copy(createdAt = 1.0),
+            task("mine").copy(createdAt = 2.0),
+            task("helper").copy(createdAt = 3.0, openedBy = opener),
+            task("filed", folder = "plans").copy(createdAt = 4.0, openedBy = opener),
+            task("pinned-helper").copy(createdAt = 5.0, pinned = true, openedBy = opener),
+            task("live-helper").copy(createdAt = 6.0, openedBy = opener, unread = true),
+        )
+        val grouped = bot.copy(
+            threadId = "mine",
+            mainThreadId = "main",
+            projects = listOf(BotProject("plans", "Plans")),
+            tasks = tasks,
+        )
+        // Folder rows come before the ungrouped list, the way the desktop sidebar lays them out.
+        assertEquals(listOf("main", "filed", "pinned-helper", "live-helper", "mine"), shownThreads(grouped))
+        assertEquals(listOf("helper"), tasksIn(grouped, "helpers"))
+    }
+
+    @Test
+    fun archivedThreadsCollapseUnlessTheyAreCurrentMainOrPinned() {
+        val tasks = listOf(
+            task("main"),
+            task("current").copy(archivedAt = 1.0),
+            task("pinned").copy(archivedAt = 1.0, pinned = true),
+            task("unread").copy(archivedAt = 1.0, unread = true),
+            task("quiet").copy(archivedAt = 1.0),
+        )
+        val grouped = bot.copy(threadId = "current", mainThreadId = "main", tasks = tasks)
+        assertEquals(listOf("main", "pinned", "current"), shownThreads(grouped))
+        assertEquals(listOf("unread", "quiet"), tasksIn(grouped, "archived"))
+    }
+
+    @Test
+    fun listStampPrefersLastThreadOrderAtThenUpdatedAtThenCreatedAt() {
+        val ordered = task("thread").copy(createdAt = 1.0, updatedAt = 5.0, lastThreadOrderAt = 9.0)
+        assertEquals(9.0, ordered.listStamp)
+        assertEquals(5.0, ordered.copy(lastThreadOrderAt = null).listStamp)
+        assertEquals(1.0, ordered.copy(lastThreadOrderAt = null, updatedAt = null).listStamp)
+
+        val olderUpdate = task("older-update").copy(updatedAt = 50.0, lastThreadOrderAt = 2.0)
+        val newerOrder = task("newer-order").copy(updatedAt = 1.0, lastThreadOrderAt = 8.0)
+        val main = task("main").copy(createdAt = 0.0, updatedAt = 0.0, lastThreadOrderAt = 0.0)
+        // Main leads. After that, lastThreadOrderAt beats a newer updatedAt.
+        assertEquals(
+            listOf("main", "newer-order", "older-update"),
+            bot.copy(mainThreadId = "main", tasks = listOf(olderUpdate, newerOrder, main))
+                .threadGroups().single().tasks.map { it.threadId },
+        )
+    }
+
+    @Test
+    fun waitingForTeammatesIsAWaitAndTheOldFlagStillCounts() {
+        val modern = task("dispatch").copy(busy = false, activity = "idle", waitingForTeammates = true)
+        assertTrue(modern.isWaitingOnTeammate)
+        assertTrue(modern.demandsAttention())
+        assertTrue(task("legacy").copy(waitingOnTeammate = true, waitingForTeammates = null).isWaitingOnTeammate)
+        assertFalse(task("idle").copy(waitingForTeammates = false, waitingOnTeammate = false).isWaitingOnTeammate)
+
+        val decoded = CompanionJson.decodeFromString<BotTask>(
+            """{"threadId":"dispatch","title":"Dispatch","createdAt":0,"waitingForTeammates":true,"lastThreadOrderAt":4.5}""",
+        )
+        assertTrue(decoded.waitingForTeammates == true)
+        assertEquals(4.5, decoded.listStamp)
+        val opener = CompanionJson.decodeFromString<ThreadOpener>(
+            """{"botId":"scout","name":"Scout","at":2,"burstId":"burst-1"}""",
+        )
+        assertEquals("burst-1", opener.burstId)
+    }
+
+    @Test
+    fun burstOpenedThreadsShowOnlyWhenCurrentOrNeedingAttention() {
+        val burst = ThreadOpener("helper", "Helper", null, 2.0, burstId = "burst-1")
+        val tasks = listOf(
+            task("main"),
+            task("quiet").copy(openedBy = burst),
+            task("open").copy(openedBy = burst),
+            task("unread").copy(openedBy = burst, unread = true),
+            task("pinned").copy(openedBy = burst, pinned = true),
+        )
+        val grouped = bot.copy(threadId = "open", mainThreadId = "main", tasks = tasks)
+        // Equal stamps keep stored order, so the open burst stays ahead of the unread one.
+        assertEquals(listOf("main", "pinned", "open", "unread"), shownThreads(grouped))
+        assertTrue(tasksIn(grouped, "helpers").isEmpty())
+    }
+
+    @Test
+    fun searchListsEveryTitleMatchAndDoesNotApplyTheCapOrCollapsedGroups() {
+        val opener = ThreadOpener("helper", "Helper")
+        val tasks = (1..12).map { index ->
+            task("t$index", "Note $index").copy(createdAt = index.toDouble(), updatedAt = index.toDouble())
+        } + listOf(
+            task("helper", "Note helper").copy(openedBy = opener),
+            task("old", "Note old").copy(archivedAt = 1.0),
+        )
+        val grouped = bot.copy(threadId = "t12", mainThreadId = "t1", tasks = tasks)
+        val found = grouped.threadGroups("note")
+        assertEquals(14, found.flatMap { it.tasks }.size)
+        assertTrue(found.none { it.id == "helpers" || it.id == "archived" })
+    }
+
+    private fun shownThreads(subject: Bot, query: String = ""): List<String> =
+        subject.threadGroups(matching = query)
+            .filter { it.id != "helpers" && it.id != "archived" }
+            .flatMap { group -> group.tasks.map { it.threadId } }
+
+    private fun tasksIn(subject: Bot, groupId: String): List<String> =
+        subject.threadGroups().filter { it.id == groupId }.flatMap { group -> group.tasks.map { it.threadId } }
 }

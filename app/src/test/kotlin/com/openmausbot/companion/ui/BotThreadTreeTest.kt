@@ -15,6 +15,7 @@ import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ThreadCloser
+import com.openmausbot.companion.core.ThreadOpener
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -33,6 +34,7 @@ class BotThreadTreeTest {
 
     private val fixture = bot().copy(
         threadId = "main",
+        mainThreadId = "main",
         projects = listOf(BotProject(id = "launch", name = "Launch", emoji = "🚀")),
         tasks = listOf(
             BotTask(threadId = "second", title = "Release notes", createdAt = 0.0, projectId = "launch"),
@@ -135,6 +137,40 @@ class BotThreadTreeTest {
             }
         }
         compose.onNodeWithContentDescription("New thread with ${fixture.name}").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `helper and archived groups start collapsed and searching reveals their threads`() {
+        val grouped = fixture.copy(
+            tasks = fixture.tasks!! + listOf(
+                BotTask(
+                    threadId = "helper",
+                    title = "Quiet helper",
+                    createdAt = 3.0,
+                    openedBy = ThreadOpener("helper", "Helper"),
+                ),
+                BotTask(threadId = "filed-away", title = "Old notes", createdAt = 4.0, archivedAt = 1.0),
+            ),
+        )
+        var query by mutableStateOf("")
+        compose.setContent {
+            CompanionTheme(darkTheme = false) {
+                BotThreadTree(
+                    grouped, query = query, expanded = true, collapsedFolders = emptySet(), creating = false,
+                    onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("thread.main").assertIsDisplayed()
+        compose.onNodeWithTag("thread-group.helpers").assertIsDisplayed()
+        compose.onNodeWithTag("thread-group.archived").assertIsDisplayed()
+        compose.onNodeWithTag("thread.helper").assertDoesNotExist()
+        compose.onNodeWithTag("thread.filed-away").assertDoesNotExist()
+        compose.runOnIdle { query = "Quiet" }
+        compose.onNodeWithTag("thread.helper").assertIsDisplayed()
+        compose.runOnIdle { query = "notes" }
+        compose.onNodeWithTag("thread.filed-away").assertIsDisplayed()
     }
 
     @Test

@@ -199,6 +199,7 @@ class MainActivity : ComponentActivity() {
         )
 
         handleIntent(intent)
+        maybeAskBatteryExemption()
 
         setContent {
             val pendingTarget by notificationNavigation.pending.collectAsState()
@@ -311,11 +312,27 @@ class MainActivity : ComponentActivity() {
         }
         if (!app.alwaysOn.setEnabled(enabling)) return
         if (enabling) {
-            AlwaysOnConnectionService.start(this)
-            requestIgnoreBatteryOptimizations()
+            if (app.session.connection.value != null) {
+                AlwaysOnConnectionService.start(this)
+            }
+            maybeAskBatteryExemption()
         } else {
             AlwaysOnConnectionService.stop(this)
         }
+    }
+
+    /**
+     * One system screen for the battery exemption. Marking the ask before the
+     * screen opens means a denial is not asked again, and a failed write does
+     * not open the screen. The service keeps running either way.
+     */
+    private fun maybeAskBatteryExemption() {
+        val powerManager = getSystemService(PowerManager::class.java)
+        val exempt = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
+        if (!app.alwaysOn.shouldAskBatteryExemption(exempt)) return
+        if (!app.alwaysOn.markBatteryExemptionAsked()) return
+        if (exempt) return
+        requestIgnoreBatteryOptimizations()
     }
 
     private fun requestIgnoreBatteryOptimizations() {

@@ -419,6 +419,8 @@ data class ThreadOpener(
     val name: String = "",
     val delegationId: String? = null,
     val at: Double = 0.0,
+    /** Set when a burst of bot-opened threads should stay out of the sidebar. */
+    val burstId: String? = null,
 )
 
 /**
@@ -448,6 +450,8 @@ data class BotTask(
     /** This thread's own turn is done and a dispatched teammate has not
      * settled yet (#1223): a wait, never work. Newer harnesses only. */
     val waitingOnTeammate: Boolean? = null,
+    /** The name current desktops send. [waitingOnTeammate] is the older one. */
+    val waitingForTeammates: Boolean? = null,
     val unread: Boolean? = null,
     val approvalMode: String? = null,
     val autoApprove: Boolean? = null,
@@ -464,6 +468,8 @@ data class BotTask(
     val pinned: Boolean? = null,
     /** Newest message time. Absent on older computers; the list uses createdAt. */
     val updatedAt: Double? = null,
+    /** Desktop sidebar order. Absent on older computers, which still send [updatedAt]. */
+    val lastThreadOrderAt: Double? = null,
     /**
      * Asleep until: 0 is the "until new activity" sentinel and never ticks,
      * while a future epoch-milliseconds timestamp sleeps only until it
@@ -486,9 +492,11 @@ data class TaskUsage(
     val turns: Int? = null,
 )
 
-/** The time the thread list sorts and stamps by. */
+/** The time the thread list sorts and stamps by. Desktop order is
+ * [lastThreadOrderAt], then the phone still falls back through [updatedAt]
+ * for computers that have not sent the newer field. */
 val BotTask.listStamp: Double
-    get() = updatedAt ?: createdAt
+    get() = lastThreadOrderAt ?: updatedAt ?: createdAt
 
 /** The thread list's quiet second line, worded as the desktop words it. */
 val BotTask.openedByLabel: String?
@@ -589,7 +597,12 @@ fun Bot.forTask(requestedThreadId: String): Bot? {
         modelSelection = task.modelSelection ?: modelSelection,
         busy = task.busy ?: if (selected) busy else false,
         activity = task.activity ?: if (selected) activity else null,
-        waitingOnTeammate = task.waitingOnTeammate ?: if (selected) waitingOnTeammate else null,
+        waitingOnTeammate = when {
+            task.waitingForTeammates == true || task.waitingOnTeammate == true -> true
+            task.waitingForTeammates == null && task.waitingOnTeammate == null ->
+                if (selected) waitingOnTeammate else null
+            else -> false
+        },
         unread = task.unread ?: if (selected) unread else false,
         approvalMode = task.approvalMode ?: task.autoApprove?.let { if (it) "auto" else "ask" } ?: approvalMode,
         autoApprove = task.autoApprove ?: autoApprove,

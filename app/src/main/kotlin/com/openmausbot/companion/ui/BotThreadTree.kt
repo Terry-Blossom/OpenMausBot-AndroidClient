@@ -17,6 +17,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,8 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
+import com.openmausbot.companion.core.BotThreadGroup
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
+import com.openmausbot.companion.core.ThreadGroupKind
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.threadGroups
 
@@ -115,7 +121,9 @@ internal fun BotThreadTree(
         if (isExpanded) {
             groups.forEach { group ->
                 val folder = group.project
-                if (folder == null) {
+                if (group.kind == ThreadGroupKind.HELPER || group.kind == ThreadGroupKind.ARCHIVED) {
+                    CollapsedThreadGroup(group, searching, bot, now, queuedThreadIds, onOpen)
+                } else if (folder == null) {
                     ThreadLinks(group.tasks, bot, now, queuedThreadIds, onOpen)
                 } else {
                     val key = "${bot.id}:${folder.id}"
@@ -148,6 +156,46 @@ internal fun BotThreadTree(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Helper and archived groups start closed. Search shows their matches in the normal list. */
+@Composable
+private fun CollapsedThreadGroup(
+    group: BotThreadGroup,
+    searching: Boolean,
+    bot: Bot,
+    now: Long,
+    queuedThreadIds: Set<String>,
+    onOpen: (Chat) -> Unit,
+) {
+    var opened by remember(group.id) { mutableStateOf(false) }
+    val shown = searching || opened
+    val label = when (group.kind) {
+        ThreadGroupKind.HELPER -> "Helpers"
+        else -> "Archived"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("thread-group.${group.id}")
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = if (shown) "Expanded" else "Collapsed"
+            }
+            .clickable(enabled = !searching, role = Role.Button) { opened = !opened }
+            .heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DisclosureIcon(shown)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = secondaryTint)
+        Text(group.tasks.size.toString(), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+    }
+    if (shown) {
+        Column(Modifier.padding(start = 8.dp)) {
+            ThreadLinks(group.tasks, bot, now, queuedThreadIds, onOpen)
         }
     }
 }
