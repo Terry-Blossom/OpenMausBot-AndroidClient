@@ -85,8 +85,18 @@ internal fun ProviderBadge(
 ) {
     val raw = provider?.trim().orEmpty()
     val key = raw.lowercase()
-    val commandCodeKey = raw.lowercase().filter { it != ' ' && it != '-' && it != '_' }
-    if ("commandcode" in commandCodeKey) {
+    val normalized = key.filter { it != ' ' && it != '-' && it != '_' }
+    // Hermes before Command Code. "hermes" is not a command-code key, but the order is fixed.
+    if ("hermes" in normalized) {
+        Icon(
+            imageVector = HermesIcon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = modifier.size(size),
+        )
+        return
+    }
+    if ("commandcode" in normalized) {
         CommandCodeBadge(size = size, modifier = modifier)
         return
     }
