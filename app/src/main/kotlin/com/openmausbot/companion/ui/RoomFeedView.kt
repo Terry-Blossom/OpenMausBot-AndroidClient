@@ -49,6 +49,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -89,7 +90,7 @@ internal fun RoomFeedView(
         allIds.mapNotNull { tid ->
             val task = taskById[tid]
             val summary = summaryById[tid]
-            if (summary != null && summary.first == null && tasks.size > 1) return@mapNotNull null
+            if (task == null && summary != null && summary.first == null && tasks.size > 1) return@mapNotNull null
             RoomFeedItem(
                 threadId = tid,
                 task = task,
@@ -144,12 +145,20 @@ internal fun RoomFeedView(
         }
     }
 
-    var draft by remember(room.id) { mutableStateOf("") }
+    var draftValue by remember(room.id) { mutableStateOf(TextFieldValue("")) }
+    val mentionCandidates = remember(room, bots) { MentionRules.mentionableBots(room, bots) }
+    val activeMention = remember(draftValue, mentionCandidates) {
+        if (mentionCandidates.isEmpty() || !draftValue.selection.collapsed) null
+        else MentionRules.activeQuery(draftValue.text, draftValue.selection.start)
+    }
+    val matchingMentions = remember(activeMention, mentionCandidates) {
+        activeMention?.let { MentionRules.filterBots(mentionCandidates, it.query) }.orEmpty()
+    }
     val sendOnlyWithShiftEnter by LocalCompanion.current.chatPreferences.sendOnlyWithShiftEnter.collectAsState()
     val submitDraft = {
-        val text = draft.trim()
+        val text = draftValue.text.trim()
         if (text.isNotEmpty()) {
-            draft = ""
+            draftValue = TextFieldValue("")
             onCreateThreadAndSend(text)
         }
     }
@@ -205,6 +214,17 @@ internal fun RoomFeedView(
             }
         }
 
+        if (activeMention != null && matchingMentions.isNotEmpty()) {
+            MentionPickerHud(
+                bots = matchingMentions,
+                onSelect = { selectedBot ->
+                    val name = selectedBot.name.ifBlank { selectedBot.id }
+                    draftValue = MentionRules.insertMention(draftValue, activeMention, name)
+                },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+
         HorizontalDivider(color = AppColors.hairline)
         Row(
             modifier = Modifier
@@ -222,7 +242,7 @@ internal fun RoomFeedView(
                     .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(22.dp))
                     .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
-                if (draft.isEmpty()) {
+                if (draftValue.text.isEmpty()) {
                     Text(
                         text = if (isJa) "新しいスレッドを作成…" else "Start a new thread…",
                         style = MaterialTheme.typography.bodyMedium,
@@ -232,8 +252,8 @@ internal fun RoomFeedView(
                     )
                 }
                 BasicTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
+                    value = draftValue,
+                    onValueChange = { draftValue = it },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
@@ -255,7 +275,7 @@ internal fun RoomFeedView(
                         },
                 )
             }
-            val canSend = draft.trim().isNotEmpty()
+            val canSend = draftValue.text.trim().isNotEmpty()
             Box(
                 modifier = Modifier
                     .size(44.dp)

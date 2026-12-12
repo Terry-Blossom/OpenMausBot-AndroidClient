@@ -1081,8 +1081,12 @@ private fun LoadedChat(
                         },
                         onCreateThreadAndSend = { text ->
                             scope.launch {
+                                val previousIds = roomChat.room.tasks.orEmpty().map { it.threadId }.toSet()
                                 val updatedRoom = session.createTask(roomChat.room, null)
-                                val newTid = updatedRoom?.tasks?.lastOrNull()?.threadId ?: updatedRoom?.threadId
+                                val newTid = updatedRoom?.tasks.orEmpty()
+                                    .firstOrNull { it.threadId !in previousIds }?.threadId
+                                    ?: updatedRoom?.tasks.orEmpty().maxByOrNull { it.createdAt }?.threadId
+                                    ?: updatedRoom?.threadId
                                 if (updatedRoom != null && newTid != null) {
                                     val targetRoom = updatedRoom.copy(threadId = newTid)
                                     session.send(text, Chat.RoomChat(targetRoom))
@@ -1409,6 +1413,9 @@ private fun LoadedChat(
                 shiftEnterOnly = sendOnlyWithShiftEnter,
                 replyTarget = replyTarget,
                 onDismissReply = { replyTarget = null },
+                mentionCandidates = remember(roomChat, state.bots) {
+                    roomChat?.let { MentionRules.mentionableBots(it.room, state.bots) }.orEmpty()
+                },
             )
             }
         }
@@ -2313,8 +2320,16 @@ private fun Composer(
     onInterrupt: (() -> Unit)? = null,
     replyTarget: ReplyTarget? = null,
     onDismissReply: () -> Unit = {},
+    mentionCandidates: List<Bot> = emptyList(),
 ) {
     val draft = draftValue.text
+    val activeMention = remember(draftValue, mentionCandidates) {
+        if (mentionCandidates.isEmpty() || !draftValue.selection.collapsed) null
+        else MentionRules.activeQuery(draftValue.text, draftValue.selection.start)
+    }
+    val matchingMentions = remember(activeMention, mentionCandidates) {
+        activeMention?.let { MentionRules.filterBots(mentionCandidates, it.query) }.orEmpty()
+    }
     // Sendable input takes precedence over busy (steering or queuing on the
     // server); interrupt only shows when empty & busy & stoppable.
     val canSend = AttachmentImportRules.canSend(draft, attachments.size, preparing, sending)
@@ -2405,6 +2420,15 @@ private fun Composer(
                     )
                 }
             }
+        }
+        if (activeMention != null && matchingMentions.isNotEmpty()) {
+            MentionPickerHud(
+                bots = matchingMentions,
+                onSelect = { selectedBot ->
+                    val botName = selectedBot.name.ifBlank { selectedBot.id }
+                    onDraftValueChange(MentionRules.insertMention(draftValue, activeMention, botName))
+                },
+            )
         }
         // One or the other, never both: the HUD is what the composer is doing
         // right now, and a row of send-immediately chips under it would be a

@@ -360,7 +360,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
         Box(modifier = Modifier.fillMaxSize()) {
             val searchingNow = query.isNotEmpty()
             val nothingToList =
-                if (!searchingNow) !RosterLayout.listsAnyBot(summaries) else rows.isEmpty()
+                if (!searchingNow) !RosterLayout.listsAnyBot(summaries) && state.rooms.isEmpty() else rows.isEmpty()
             if (nothingToList && hits.isEmpty()) {
                 EmptyState(
                     title = if (!searchingNow) strings.noBotsYet else strings.nothingMatches,

@@ -112,6 +112,7 @@ data class CompanionState(
 
     private fun activeBranch(threadId: String): List<Message> {
         val all = transcript(threadId)
+        if (roomOwningTask(threadId) != null) return all
         val leafId = if (activeLeafIds.containsKey(threadId)) activeLeafIds[threadId]
             else botForThread(threadId)?.activeLeafId
         if (leafId == null) return all
@@ -280,11 +281,12 @@ data class CompanionState(
         is Frame.Hello -> this
 
         is Frame.Message -> {
+            val isRoomThread = roomOwningTask(frame.threadId) != null
             val leaf = if (activeLeafIds.containsKey(frame.threadId)) activeLeafIds[frame.threadId]
                 else botForThread(frame.threadId)?.activeLeafId
             var result = copy(
                 messages = append(messages, frame.threadId, frame.message),
-                activeLeafIds = if (frame.message.parentId == leaf)
+                activeLeafIds = if (!isRoomThread && frame.message.parentId == leaf)
                     activeLeafIds + (frame.threadId to frame.message.id) else activeLeafIds,
                 bots = bots.map {
                     if (

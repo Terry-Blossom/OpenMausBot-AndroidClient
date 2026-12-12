@@ -631,18 +631,18 @@ object AvatarCropSerializer : KSerializer<AvatarCrop> {
 }
 
 @Serializable
-data class GroupResponder(val kind: String, val botId: String? = null)
+data class GroupResponder(val kind: String = "auto", val botId: String? = null)
 
 @Serializable
 data class Room(
     val id: String,
     val threadId: String,
     val name: String,
-    val memberIds: List<String>,
-    val defaultResponder: GroupResponder,
-    val bulletin: String,
-    val unread: Boolean,
-    val createdAt: Double,
+    val memberIds: List<String> = emptyList(),
+    val defaultResponder: GroupResponder = GroupResponder("auto"),
+    val bulletin: String = "",
+    val unread: Boolean = false,
+    val createdAt: Double = 0.0,
     val dm: Boolean? = null,
     /** Desktop sidebar section. Missing or blank means the built-in Channels area. */
     val section: String? = null,
